@@ -195,6 +195,7 @@ export const nodeRegistry = {
       { path: "success", label: "Success" },
       { path: "message", label: "Message" },
       { path: "completed", label: "Completed" },
+      { path: "output", label: "Output" },
     ],
   },
   "send-email": {
