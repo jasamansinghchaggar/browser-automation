@@ -31,7 +31,7 @@ npm ci
 cp .env.example .env.local
 ```
 
-Use [`.env.example`](.env.example) as the configuration reference. Keep `.env.local` out of version control.
+Use [`.env.example`](.env.example) as the configuration reference. `.env.local` is for development credentials only. Both `.env.local` and `.env.prod` are ignored by Git.
 
 | Setting | Purpose |
 | --- | --- |
@@ -103,10 +103,21 @@ The workspace sidebar and Billing page display the organization’s subscription
 
 The Next.js application and Trigger.dev worker are deployed separately.
 
-1. Configure the production environment variables on your web host, such as Railway. Use `npm run build` to build the application and `npm start` to serve it.
-2. Apply the committed Drizzle migrations to the production database using `npm run db:migrate`.
+1. Set production variables on your web host, such as Railway. Use live Clerk keys, a production Trigger.dev key, a dedicated production database, and production credentials for Liveblocks, Browserbase, and Resend. Use `npm run build` and `npm start` on the host.
+2. Apply the committed Drizzle migrations against the production database. On a host with production variables already set, use `npm run db:migrate`. From a checkout with both environments configured, use `npm run env:prod -- db:migrate`.
 3. Set the worker’s database, Browserbase, and Resend variables in the matching Trigger.dev environment. Deploy the worker with `npx trigger.dev@4.9.7 deploy`.
 4. Confirm that the web application’s `TRIGGER_SECRET_KEY` targets the same Trigger.dev project and environment. Add the production origin to Clerk and any provider allowlists used by your deployment.
+
+### Running With Production Credentials Locally
+
+Copy `.env.example` to `.env.prod` and fill in production values, including a sender on a verified Resend domain. Leave `DEVELOPER_EMAILS` empty unless you intend to grant a production override.
+
+```bash
+npm run env:prod -- build
+npm run env:prod -- start
+```
+
+These commands use `.env.prod` for application settings and block fallback to `.env.local`. The hosted Trigger.dev worker gets its variables from the Trigger.dev dashboard, not either local file.
 
 ## Development Commands
 

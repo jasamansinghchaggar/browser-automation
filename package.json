@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "next dev",
     "trigger:dev": "NODE_OPTIONS=\"${NODE_OPTIONS:+$NODE_OPTIONS }--no-experimental-webstorage\" npx --yes trigger.dev@4.9.7 dev --env-file .env.local",
+    "env:prod": "node scripts/run-production.mjs",
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
