@@ -195,6 +195,7 @@ LIVEBLOCKS_SECRET_KEY=
 
 BROWSERBASE_API_KEY=
 RESEND_API_KEY=
+RESEND_FROM_EMAIL=
 
 # Optional: accounts with full access regardless of plan (comma-separated).
 DEVELOPER_EMAILS=
@@ -252,6 +253,8 @@ npm run db:push
 ### 5. Configure integrations
 
 Create projects in Trigger.dev and Liveblocks, then add their keys to `.env.local`. Add your Browserbase API key for Stagehand execution and session replay, and a Resend API key for the Send Email node.
+
+To send emails to other recipients, set `RESEND_FROM_EMAIL` to an address on a domain verified in Resend. If it is omitted, the node uses Resend’s test sender.
 
 The Stagehand model runs through Browserbase Model Gateway, so no separate model-provider API key is required.
 
@@ -320,6 +323,7 @@ NEXT_PUBLIC_LIVEBLOCKS_PUBLIC_KEY=
 LIVEBLOCKS_SECRET_KEY=
 BROWSERBASE_API_KEY=
 RESEND_API_KEY=
+RESEND_FROM_EMAIL=
 
 NEXT_PUBLIC_SENTRY_DSN=
 SENTRY_DSN=
