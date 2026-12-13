@@ -1,5 +1,12 @@
 {
   "skills": {
+    "agent-email-inbox": {
+      "commit": "5ac4f42e1b50a6f507c77195c36c1cbde0484725",
+      "computedHash": "61157a1f3781aca3614c1ff7777545b5a4e4cf8bec50d951d791b40796e902d0",
+      "skillPath": "skills/agent-email-inbox/SKILL.md",
+      "source": "resend/resend-skills",
+      "sourceType": "github"
+    },
     "clerk": {
       "computedHash": "8fa9918bbefec53acb9867dee86547d844e53d727791d984954a0633c97e6aff",
       "skillPath": "skills/core/clerk/SKILL.md",
@@ -48,6 +55,13 @@
       "source": "clerk/skills",
       "sourceType": "github"
     },
+    "email-best-practices": {
+      "commit": "5ac4f42e1b50a6f507c77195c36c1cbde0484725",
+      "computedHash": "9618340453f52b03987949227de251a953af1d47bf505975fce1f55032fb3451",
+      "skillPath": "skills/email-best-practices/SKILL.md",
+      "source": "resend/resend-skills",
+      "sourceType": "github"
+    },
     "liveblocks-best-practices": {
       "computedHash": "30e1ab5b88fa6fb183203ed7580b3f74057c480f66514416e7e2d9c62947feba",
       "skillPath": "skills/liveblocks-best-practices/SKILL.md",
@@ -66,9 +80,24 @@
       "source": "neondatabase/agent-skills",
       "sourceType": "github"
     },
+    "react-email": {
+      "commit": "5ac4f42e1b50a6f507c77195c36c1cbde0484725",
+      "computedHash": "51cb2479b8c98641bfd1e69e2260f53f5fad251ed2d8e7a0c3138e8899b3d4b3",
+      "skillPath": "skills/react-email/SKILL.md",
+      "source": "resend/resend-skills",
+      "sourceType": "github"
+    },
     "resend": {
-      "computedHash": "65f1021051b6e4c37415b6381eadfc65f06094bd233eb2914ca46ca811d7d7a0",
+      "commit": "5ac4f42e1b50a6f507c77195c36c1cbde0484725",
+      "computedHash": "ee35dbcef6360f260ed46d15d1a105de966b256d687bdb024b0e168d94fa0532",
       "skillPath": "skills/resend/SKILL.md",
+      "source": "resend/resend-skills",
+      "sourceType": "github"
+    },
+    "resend-cli": {
+      "commit": "5ac4f42e1b50a6f507c77195c36c1cbde0484725",
+      "computedHash": "0dea0e783cbfafa6fa1d427dc29875d7255d30df4a3177e281121a8e0890058f",
+      "skillPath": "skills/resend-cli/SKILL.md",
       "source": "resend/resend-skills",
       "sourceType": "github"
     },

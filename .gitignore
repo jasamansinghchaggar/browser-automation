@@ -38,3 +38,5 @@ next-env.d.ts
 
 .trigger
 .agents
+
+opencode.jsonc
