@@ -213,10 +213,10 @@ export function StepSettings({
 }
 
 export function StepPalette({
-  hasPaidPlan,
+  canAddProSteps,
   onAdded,
 }: {
-  hasPaidPlan: boolean
+  canAddProSteps: boolean
   onAdded?: () => void
 }) {
   const { getNodes, getViewport, addNodes } = useReactFlow<StepNodeType>()
@@ -227,7 +227,7 @@ export function StepPalette({
   )
 
   const add = (type: NodeType) => {
-    if (PREMIUM_NODES.has(type) && !hasPaidPlan) return
+    if (PREMIUM_NODES.has(type) && !canAddProSteps) return
     const definition = nodeRegistry[type]
     const nodes = getNodes()
     if (
@@ -280,7 +280,7 @@ export function StepPalette({
               .map((type) => {
                 const definition = nodeRegistry[type]
                 const premium = PREMIUM_NODES.has(type)
-                const locked = premium && !hasPaidPlan
+                const locked = premium && !canAddProSteps
                 const label = (
                   <>
                     <NodeIcon type={type} />
@@ -530,13 +530,13 @@ export function RightSidebar({
   selected,
   tab,
   setTab,
-  hasPaidPlan,
+  canAddProSteps,
   showErrors,
 }: {
   selected: StepNodeType | undefined
   tab: EditorTab
   setTab: (tab: EditorTab) => void
-  hasPaidPlan: boolean
+  canAddProSteps: boolean
   showErrors: boolean
 }) {
   return (
@@ -556,7 +556,7 @@ export function RightSidebar({
         value="add"
         className="min-h-0 flex-1 overflow-y-auto overscroll-contain"
       >
-        <StepPalette hasPaidPlan={hasPaidPlan} />
+        <StepPalette canAddProSteps={canAddProSteps} />
       </TabsContent>
       <TabsContent
         value="settings"

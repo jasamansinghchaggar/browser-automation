@@ -33,12 +33,12 @@ import {
 export function WorkflowShell({
   workflowId,
   workflowName,
-  hasPaidPlan,
+  canAddProSteps,
   canRunPro,
 }: {
   workflowId: string
   workflowName: string
-  hasPaidPlan: boolean
+  canAddProSteps: boolean
   canRunPro: boolean
 }) {
   const isMobile = useIsMobile()
@@ -127,7 +127,7 @@ export function WorkflowShell({
                 selected={selected}
                 tab={tab}
                 setTab={setTab}
-                hasPaidPlan={hasPaidPlan}
+                canAddProSteps={canAddProSteps}
                 showErrors={showErrors}
               />
             </ResizablePanel>
@@ -168,7 +168,7 @@ export function WorkflowShell({
                 />
               ) : (
                 <StepPalette
-                  hasPaidPlan={hasPaidPlan}
+                  canAddProSteps={canAddProSteps}
                   onAdded={() => setDrawer(null)}
                 />
               )}

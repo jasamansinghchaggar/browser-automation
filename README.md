@@ -97,7 +97,7 @@ Liveblocks synchronizes the React Flow graph and collaborator presence. When a u
 
 Enable Clerk Billing for **Organizations** to offer paid subscriptions. Publish an organization plan with a supported paid slug, such as `pro`, and configure its prices in Clerk. The Billing page offers monthly and annual checkout when both prices are configured for the plan.
 
-The workspace sidebar and Billing page display the organization’s subscription separately from developer or local access. Those overrides allow testing paid run features. Adding a Pro-only step from the editor requires a paid organization plan.
+The workspace sidebar and Billing page display the organization’s subscription separately from developer or local access. Developer accounts can add Pro steps without a paid organization plan. Other accounts need a paid organization plan to add Pro steps.
 
 ## Deployment
 

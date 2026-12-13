@@ -35,7 +35,7 @@ export default async function Page({
   const entry = await loadWorkflow(id)
   if (!entry?.workflow) notFound()
   const { orgId, workflow } = entry
-  const { hasPaidPlan, isPro } = await getEntitlements()
+  const { hasPaidPlan, isDeveloper, isPro } = await getEntitlements()
 
   // Rooms are private by default under ID-token auth. Grant write access to the
   // owning org, matching the `groupIds: [orgId]` issued by the auth endpoint.
@@ -90,7 +90,7 @@ export default async function Page({
                 key={id}
                 workflowId={id}
                 workflowName={workflow.name}
-                hasPaidPlan={hasPaidPlan}
+                canAddProSteps={hasPaidPlan || isDeveloper}
                 canRunPro={isPro}
               />
             </WorkflowRunsProvider>
