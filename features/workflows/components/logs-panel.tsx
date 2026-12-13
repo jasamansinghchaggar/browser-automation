@@ -1,140 +1,50 @@
 "use client"
 
 import { useState } from "react"
+import Link from "next/link"
 import prettyMilliseconds from "pretty-ms"
 import { Lock, MonitorPlay, Radio } from "lucide-react"
 import { toast } from "sonner"
 
-import { cn } from "@/lib/utils"
-
+import { Button } from "@/components/ui/button"
 import { ProBadge } from "@/components/pro-badge"
-import { NodeIcon } from "@/features/workflows/components/node-icon"
-import { useEntitlements } from "@/features/workflows/hooks/use-entitlements"
-import {
-  useConsoleRuns,
-  type ConsoleRun,
-} from "@/features/workflows/components/workflow-runs-provider"
-import type { RunStep } from "@/features/workflows/tasks/run-workflow"
+import { BILLING_PATH } from "@/lib/plans"
+import { cn } from "@/lib/utils"
+import { NodeIcon } from "./node-icon"
+import { useConsoleRuns, useRunHistoryError } from "./workflow-runs-provider"
 
-// A step is identified across the whole console by which run it belongs to and
-// which node it is — the same node id recurs across runs, so both are needed.
-export interface StepSelection {
-  kind: "step"
-  runId: string
-  nodeId: string
+export type ConsoleSelection =
+  | { kind: "run" | "replay"; runId: string }
+  | { kind: "step"; runId: string; nodeId: string }
+
+export function runStatus(status: string) {
+  return status
+    .toLowerCase()
+    .replaceAll("_", " ")
+    .replace(/^\w/, (letter) => letter.toUpperCase())
 }
 
-// The replay of a whole run, not a single step — identified by its run alone.
-export interface ReplaySelection {
-  kind: "replay"
-  runId: string
-}
-
-// What the console can have selected: one step's output, or one run's replay.
-// Only one is active at a time.
-export type ConsoleSelection = StepSelection | ReplaySelection
-
-// One step row: the node's icon, its title, and how long it took. It spins while
-// running, reads red when it failed, and dims when it never ran. Clicking it
-// toggles selection via the ConsolePanel above.
-function StepRow({
-  run,
-  step,
-  isSelected,
-  onSelect,
-}: {
-  run: ConsoleRun
-  step: RunStep
-  isSelected: boolean
-  onSelect: (selection: StepSelection) => void
-}) {
-  // Only spin while the run is actually live — a step left "running" by a run
-  // that has since ended should stop rather than hang forever.
-  const isRunning = step.status === "running" && run.isLive
-  const isFailed = step.status === "failed"
-  const isInactive = step.status === "pending"
-
+export function RunDate({ date }: { date: Date }) {
   return (
-    <button
-      type="button"
-      onClick={() =>
-        onSelect({ kind: "step", runId: run.id, nodeId: step.nodeId })
-      }
-      className={cn(
-        "flex w-full items-center gap-2 rounded-md px-2 py-1 text-left text-xs hover:bg-accent",
-        isSelected && "bg-accent",
-        isInactive && "opacity-50"
-      )}
-    >
-      <NodeIcon type={step.type} running={isRunning} />
-      <span
-        className={cn("truncate font-medium", isFailed && "text-destructive")}
-      >
-        {step.title}
-      </span>
-      {step.durationMs != null && (
-        <span className="ml-auto shrink-0 text-muted-foreground tabular-nums">
-          {prettyMilliseconds(step.durationMs)}
-        </span>
-      )}
-    </button>
+    <time dateTime={date.toISOString()}>
+      {date.toLocaleString(undefined, {
+        dateStyle: "medium",
+        timeStyle: "short",
+      })}
+    </time>
   )
 }
 
-// The replay row for a finished run: it sits with the step rows and selects the
-// same way, but it stands for the whole run's recording rather than one step.
-function ReplayRow({
-  run,
-  isSelected,
-  onSelect,
+function LiveSessionRow({
+  sessionId,
+  canWatch,
 }: {
-  run: ConsoleRun
-  isSelected: boolean
-  onSelect: (selection: ReplaySelection) => void
+  sessionId: string
+  canWatch: boolean
 }) {
-  // Watching a recording is a paid feature. Wait for `isLoaded` so a subscriber
-  // never flashes a locked state on mount.
-  const { isLoaded, isPro, goToUpgrade } = useEntitlements()
-  const isLocked = isLoaded && !isPro
-
-  return (
-    <button
-      type="button"
-      // Locked rows send the user to upgrade instead of opening the recording.
-      onClick={() =>
-        isLocked ? goToUpgrade() : onSelect({ kind: "replay", runId: run.id })
-      }
-      title={isLocked ? "Upgrade to watch replays" : undefined}
-      className={cn(
-        "flex w-full items-center gap-2 rounded-md px-2 py-1 text-left text-xs hover:bg-accent",
-        isSelected && "bg-accent"
-      )}
-    >
-      <span className="flex size-6 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
-        <MonitorPlay className="size-3.5" />
-      </span>
-      <span className="truncate font-medium">Replay</span>
-      <ProBadge />
-      {isLocked && (
-        <Lock className="ml-auto size-3.5 shrink-0 text-muted-foreground" />
-      )}
-    </button>
-  )
-}
-
-// Opens the Browserbase live view for a session that is still running. The debug
-// URLs are minted server-side; we only fetch and open one on demand.
-function LiveSessionRow({ sessionId }: { sessionId: string }) {
-  const { isLoaded, isPro, goToUpgrade } = useEntitlements()
   const [isOpening, setIsOpening] = useState(false)
-  const isLocked = isLoaded && !isPro
 
   const openLiveView = async () => {
-    if (isLocked) {
-      goToUpgrade()
-      return
-    }
-
     setIsOpening(true)
     try {
       const response = await fetch(`/api/sessions/${sessionId}/debug`)
@@ -142,107 +52,190 @@ function LiveSessionRow({ sessionId }: { sessionId: string }) {
         toast.error("This session just finished.")
         return
       }
-      if (!response.ok) {
-        toast.error("Couldn't open the live session.")
-        return
-      }
-
+      if (!response.ok) throw new Error("Live view unavailable")
       const { debuggerFullscreenUrl } = (await response.json()) as {
         debuggerFullscreenUrl?: string
       }
-      if (!debuggerFullscreenUrl) {
-        toast.error("Live view is unavailable for this session.")
-        return
-      }
-
+      if (!debuggerFullscreenUrl) throw new Error("Live view unavailable")
       window.open(debuggerFullscreenUrl, "_blank", "noopener,noreferrer")
     } catch {
-      toast.error("Couldn't open the live session.")
+      toast.error("Couldn’t open the live session.")
     } finally {
       setIsOpening(false)
     }
   }
 
-  return (
-    <button
-      type="button"
+  return canWatch ? (
+    <Button
+      size="sm"
+      variant="ghost"
+      className="justify-start pointer-coarse:min-h-11"
       onClick={openLiveView}
       disabled={isOpening}
-      title={isLocked ? "Upgrade to watch runs live" : undefined}
-      className="flex w-full items-center gap-2 rounded-md px-2 py-1 text-left text-xs hover:bg-accent disabled:opacity-60"
     >
-      <span className="flex size-6 shrink-0 items-center justify-center rounded-md bg-emerald-500/15 text-emerald-500">
-        <Radio className="size-3.5" />
-      </span>
-      <span className="truncate font-medium">
-        {isOpening ? "Opening live view…" : "Watch live"}
-      </span>
+      <Radio /> {isOpening ? "Opening live view…" : "Watch live (new tab)"}{" "}
       <ProBadge />
-      {isLocked && (
-        <Lock className="ml-auto size-3.5 shrink-0 text-muted-foreground" />
-      )}
-    </button>
+    </Button>
+  ) : (
+    <Button
+      size="sm"
+      variant="ghost"
+      className="justify-start pointer-coarse:min-h-11"
+      asChild
+    >
+      <Link href={BILLING_PATH}>
+        <Lock /> Live view requires Pro
+      </Link>
+    </Button>
   )
 }
 
-// The list of runs, newest first, each with its steps below it. Reads the shared
-// realtime run history and reports step clicks up to the ConsolePanel, which owns
-// the selection.
 export function LogsPanel({
   selected,
-  onSelect,
+  hrefFor,
+  navigate,
+  canWatch,
+  onReturnToCanvas,
 }: {
   selected: ConsoleSelection | null
-  onSelect: (selection: ConsoleSelection) => void
+  hrefFor: (selection: ConsoleSelection) => string
+  navigate: (href: string) => void
+  canWatch: boolean
+  onReturnToCanvas: () => void
 }) {
   const runs = useConsoleRuns()
+  const historyError = useRunHistoryError()
 
-  if (runs.length === 0) {
+  const row = (
+    selection: ConsoleSelection,
+    children: React.ReactNode,
+    className?: string
+  ) => {
+    const current =
+      selected?.kind === selection.kind &&
+      selected.runId === selection.runId &&
+      (selection.kind !== "step" ||
+        (selected.kind === "step" && selected.nodeId === selection.nodeId))
+    const href = hrefFor(selection)
     return (
-      <div className="flex size-full items-center justify-center text-sm text-muted-foreground">
-        No runs yet
-      </div>
+      <Link
+        href={href}
+        onNavigate={(event) => {
+          event.preventDefault()
+          navigate(href)
+        }}
+        aria-current={current ? "true" : undefined}
+        className={cn(
+          "flex min-h-9 items-center gap-2 rounded-md px-2 py-1 text-sm hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring pointer-coarse:min-h-11",
+          current && "bg-accent",
+          className
+        )}
+      >
+        {children}
+      </Link>
     )
   }
 
   return (
-    <div className="flex size-full flex-col gap-3 overflow-y-auto p-2">
+    <div className="flex flex-col gap-3 p-3">
+      {historyError && (
+        <p role="status" className="text-sm text-muted-foreground">
+          Live updates are unavailable. Saved runs are shown below.
+        </p>
+      )}
+      {runs.length === 0 && (
+        <>
+          <p className="text-sm text-muted-foreground">
+            No runs to show yet. Connect and configure your steps, then select
+            Run on the canvas.
+          </p>
+          <Button
+            className="self-start"
+            variant="outline"
+            onClick={onReturnToCanvas}
+          >
+            Back to canvas
+          </Button>
+        </>
+      )}
       {runs.map((run) => (
-        <div key={run.id} className="flex flex-col gap-0.5">
-          <div className="flex items-center gap-2 px-2 py-1 text-xs font-medium text-muted-foreground">
-            <span>{run.createdAt.toLocaleTimeString()}</span>
-            <span className="lowercase">{run.status}</span>
-          </div>
-          {run.steps.map((step) => (
-            <StepRow
-              key={step.nodeId}
-              run={run}
-              step={step}
-              isSelected={
-                selected?.kind === "step" &&
-                selected.runId === run.id &&
-                selected.nodeId === step.nodeId
-              }
-              onSelect={onSelect}
-            />
-          ))}
-          {/* While a run is executing its Browserbase session is live, so offer a
-              live view instead of a recording. */}
+        <article
+          key={run.id}
+          className="flex flex-col gap-1 rounded-lg border p-2"
+        >
+          {row(
+            { kind: "run", runId: run.id },
+            <>
+              <span className="font-medium">
+                <RunDate date={run.createdAt} />
+              </span>
+              <span className="ml-auto text-xs text-muted-foreground">
+                {runStatus(run.status)}
+              </span>
+            </>,
+            "flex-wrap"
+          )}
+          {run.error && (
+            <p className="px-2 text-sm wrap-anywhere text-destructive">
+              {run.error}
+            </p>
+          )}
+          <ul className="flex flex-col gap-0.5">
+            {run.steps.map((step) => (
+              <li key={step.nodeId}>
+                {row(
+                  { kind: "step", runId: run.id, nodeId: step.nodeId },
+                  <>
+                    <NodeIcon
+                      type={step.type}
+                      running={step.status === "running" && run.isLive}
+                    />
+                    <span className="min-w-0 flex-1 wrap-anywhere">
+                      {step.title}
+                    </span>
+                    <span
+                      className={cn(
+                        "shrink-0 text-xs text-muted-foreground",
+                        step.status === "failed" && "text-destructive"
+                      )}
+                    >
+                      {step.status === "running" && !run.isLive
+                        ? "Interrupted"
+                        : runStatus(step.status)}
+                      {step.durationMs != null &&
+                        ` · ${prettyMilliseconds(step.durationMs)}`}
+                    </span>
+                  </>
+                )}
+              </li>
+            ))}
+          </ul>
           {run.isLive && run.liveSessionId && (
-            <LiveSessionRow sessionId={run.liveSessionId} />
+            <LiveSessionRow sessionId={run.liveSessionId} canWatch={canWatch} />
           )}
-          {/* A recording only exists once the run has finished — its session id
-              is present and it's no longer live. */}
-          {run.browserbaseSessionId && !run.isLive && (
-            <ReplayRow
-              run={run}
-              isSelected={
-                selected?.kind === "replay" && selected.runId === run.id
-              }
-              onSelect={onSelect}
-            />
-          )}
-        </div>
+          {run.browserbaseSessionId &&
+            !run.isLive &&
+            (canWatch ? (
+              row(
+                { kind: "replay", runId: run.id },
+                <>
+                  <MonitorPlay aria-hidden="true" className="size-4" /> Session
+                  replay <ProBadge />
+                </>
+              )
+            ) : (
+              <Button
+                size="sm"
+                variant="ghost"
+                className="justify-start pointer-coarse:min-h-11"
+                asChild
+              >
+                <Link href={BILLING_PATH}>
+                  <Lock /> Session replay requires Pro
+                </Link>
+              </Button>
+            ))}
+        </article>
       ))}
     </div>
   )

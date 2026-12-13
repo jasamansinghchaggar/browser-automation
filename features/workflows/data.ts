@@ -27,12 +27,14 @@ export async function saveWorkflowGraph({
     .where(and(eq(workflows.id, id), eq(workflows.orgId, orgId)))
 }
 
-export function listWorkflows(orgId: string) {
+export function listWorkflows(orgId: string, limit: number, offset = 0) {
   return db
     .select()
     .from(workflows)
     .where(eq(workflows.orgId, orgId))
-    .orderBy(desc(workflows.createdAt))
+    .orderBy(desc(workflows.createdAt), desc(workflows.id))
+    .limit(limit)
+    .offset(offset)
 }
 
 export async function getWorkflow(orgId: string, id: string) {

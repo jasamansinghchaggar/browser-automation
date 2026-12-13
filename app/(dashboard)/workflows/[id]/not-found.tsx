@@ -8,17 +8,16 @@ import {
   EmptyDescription,
   EmptyHeader,
   EmptyMedia,
-  EmptyTitle,
 } from "@/components/ui/empty"
 
 export default function NotFound() {
   return (
-    <Empty className="min-h-svh border-none">
+    <Empty className="my-auto shrink-0 border-none p-4">
       <EmptyHeader>
         <EmptyMedia variant="icon">
           <SearchXIcon />
         </EmptyMedia>
-        <EmptyTitle>Workflow not found</EmptyTitle>
+        <h1 className="text-lg font-semibold">Workflow not found</h1>
         <EmptyDescription>
           The workflow you&apos;re looking for doesn&apos;t exist or may have
           been deleted.

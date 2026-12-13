@@ -3,11 +3,11 @@
 import { auth } from "@clerk/nextjs/server"
 import { runs, tasks } from "@trigger.dev/sdk"
 import { revalidatePath } from "next/cache"
-import { redirect } from "next/navigation"
 
 import type { runWorkflowTask } from "@/features/workflows/tasks/run-workflow"
 
 import { getEntitlements } from "@/lib/access"
+import { PREMIUM_NODES } from "@/lib/plans"
 import { liveblocks } from "@/lib/liveblocks"
 import {
   createWorkflow,
@@ -27,8 +27,8 @@ export async function createWorkflowAction(name: string) {
 
   const workflow = await createWorkflow(orgId, name)
 
-  revalidatePath("/workflows", "layout")
-  redirect(`/workflows/${workflow.id}`)
+  revalidatePath("/")
+  return workflow.id
 }
 
 export async function deleteWorkflowAction(id: string) {
@@ -45,10 +45,11 @@ export async function deleteWorkflowAction(id: string) {
   }
 
   // The workflow id doubles as its Liveblocks room id — clean it up too.
-  await liveblocks.deleteRoom(id)
+  await liveblocks.deleteRoom(id).catch((error) => {
+    console.error("Failed to remove workflow room", error)
+  })
 
-  revalidatePath("/workflows", "layout")
-  redirect("/")
+  revalidatePath("/")
 }
 
 export async function renameWorkflowAction({
@@ -105,9 +106,8 @@ export async function runWorkflowAction({
   // The Agent node is a paid feature. Enforce it here rather than in the run
   // task: the action holds the Clerk session, while the Trigger.dev task runs
   // with no auth context. Developer accounts bypass this via getEntitlements.
-  const hasAgentNode = graph.nodes.some((node) => node.data.type === "agent")
-  if (hasAgentNode && !isPro) {
-    throw new Error("The Agent node requires a paid plan.")
+  if (!isPro && graph.nodes.some((node) => PREMIUM_NODES.has(node.data.type))) {
+    throw new Error("This workflow contains a step that requires Pro.")
   }
 
   // Validate + persist the graph before spending a run on it.

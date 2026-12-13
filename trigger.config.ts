@@ -1,4 +1,8 @@
+import { createRequire } from "node:module"
+import { esbuildPlugin } from "@trigger.dev/build/extensions"
 import { defineConfig } from "@trigger.dev/sdk"
+
+const require = createRequire(import.meta.url)
 
 export default defineConfig({
   project: "proj_fgqpfkmsfmjvjuekxfln",
@@ -19,4 +23,20 @@ export default defineConfig({
     },
   },
   dirs: ["features"],
+  build: {
+    extensions: [
+      esbuildPlugin(
+        {
+          name: "userland-punycode",
+          setup(build) {
+            // Older URL parsers import Node's deprecated built-in.
+            build.onResolve({ filter: /^(node:)?punycode$/ }, () => ({
+              path: require.resolve("punycode/"),
+            }))
+          },
+        },
+        { placement: "first" }
+      ),
+    ],
+  },
 })

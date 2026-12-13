@@ -18,6 +18,8 @@ export type NodeField = {
   key: string
   label: string
   placeholder?: string
+  hint?: string
+  inputType?: "url" | "email"
   // Render as a multi-line textarea instead of a single-line input.
   multiline?: boolean
   required?: boolean
@@ -63,6 +65,8 @@ export const nodeRegistry = {
         key: "url",
         label: "URL",
         placeholder: "https://youtube.com",
+        hint: "Enter a complete URL (for example, https://example.com) or insert an upstream URL.",
+        inputType: "url",
         required: true,
       },
     ],
@@ -110,6 +114,7 @@ export const nodeRegistry = {
         key: "fields",
         label: "Fields (optional)",
         placeholder: "price, title, availability",
+        hint: "Separate field names with commas.",
       },
     ],
     outputs: [{ path: "extraction", label: "Extraction" }],
@@ -125,6 +130,7 @@ export const nodeRegistry = {
         key: "value",
         label: "Value",
         placeholder: "{{ extract-1.extraction.price }}",
+        hint: "Enter text or insert an upstream output to check.",
         required: true,
       },
       {
@@ -202,6 +208,8 @@ export const nodeRegistry = {
         key: "to",
         label: "To",
         placeholder: "person@example.com",
+        hint: "Enter one email address or insert an upstream output.",
+        inputType: "email",
         required: true,
       },
       {

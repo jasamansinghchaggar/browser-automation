@@ -1,21 +1,21 @@
 "use client"
 
+import { useSyncExternalStore } from "react"
 import Link from "next/link"
 import { usePathname } from "next/navigation"
 import { useTheme } from "next-themes"
 import { CreditCard, Moon, Sun } from "lucide-react"
 import { UserButton } from "@clerk/nextjs"
 
-import {
-  Breadcrumb,
-  BreadcrumbItem,
-  BreadcrumbLink,
-  BreadcrumbList,
-  BreadcrumbPage,
-  BreadcrumbSeparator,
-} from "@/components/ui/breadcrumb"
 import { Button } from "@/components/ui/button"
-import { Separator } from "@/components/ui/separator"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
 import { SidebarTrigger } from "@/components/ui/sidebar"
 
 function sectionLabel(pathname: string) {
@@ -25,22 +25,42 @@ function sectionLabel(pathname: string) {
   return "Dashboard"
 }
 
-// Avoids a hydration mismatch by letting CSS pick the icon from the `.dark`
-// class instead of reading the theme during render.
+const subscribe = () => () => {}
+
 function ThemeToggle() {
-  const { setTheme, resolvedTheme } = useTheme()
+  const { setTheme, theme, resolvedTheme } = useTheme()
+  const mounted = useSyncExternalStore(
+    subscribe,
+    () => true,
+    () => false
+  )
+  const active = mounted && resolvedTheme === "dark" ? "Dark" : "Light"
+  const label = !mounted
+    ? "Theme"
+    : `Theme: ${theme === "system" ? `System (${active})` : active}`
 
   return (
-    <Button
-      variant="ghost"
-      size="icon"
-      aria-label="Toggle theme"
-      title="Toggle theme (D)"
-      onClick={() => setTheme(resolvedTheme === "dark" ? "light" : "dark")}
-    >
-      <Sun className="hidden dark:block" />
-      <Moon className="block dark:hidden" />
-    </Button>
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button variant="ghost" size="icon" aria-label={label} title={label}>
+          <Moon className="hidden dark:block" />
+          <Sun className="block dark:hidden" />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        <DropdownMenuLabel>{label}</DropdownMenuLabel>
+        <DropdownMenuRadioGroup
+          value={mounted ? theme : undefined}
+          onValueChange={setTheme}
+        >
+          <DropdownMenuRadioItem value="light">Light</DropdownMenuRadioItem>
+          <DropdownMenuRadioItem value="dark">Dark</DropdownMenuRadioItem>
+          <DropdownMenuRadioItem value="system">
+            Use system setting
+          </DropdownMenuRadioItem>
+        </DropdownMenuRadioGroup>
+      </DropdownMenuContent>
+    </DropdownMenu>
   )
 }
 
@@ -50,26 +70,24 @@ export function SiteHeader() {
   const pathname = usePathname()
 
   return (
-    <header className="flex h-14 shrink-0 items-center gap-2 border-b border-border bg-background px-3">
+    <header className="flex min-h-14 shrink-0 items-center gap-1 border-b border-border bg-background px-2 sm:gap-2 sm:px-3">
       <SidebarTrigger />
-      <Separator orientation="vertical" className="h-5" />
-      <Breadcrumb>
-        <BreadcrumbList>
-          <BreadcrumbItem>
-            <BreadcrumbLink asChild>
-              <Link href="/">Workspace</Link>
-            </BreadcrumbLink>
-          </BreadcrumbItem>
-          <BreadcrumbSeparator />
-          <BreadcrumbItem>
-            <BreadcrumbPage>{sectionLabel(pathname)}</BreadcrumbPage>
-          </BreadcrumbItem>
-        </BreadcrumbList>
-      </Breadcrumb>
+      <span className="truncate text-sm text-muted-foreground">
+        {sectionLabel(pathname)}
+      </span>
 
-      <div className="ml-auto flex items-center gap-1">
-        <Button variant="ghost" size="sm" asChild>
-          <Link href="/billing">
+      <div className="ml-auto flex shrink-0 items-center gap-1">
+        <Button
+          variant="ghost"
+          size="sm"
+          className="min-h-10 min-w-10 pointer-coarse:min-h-11 pointer-coarse:min-w-11"
+          asChild
+        >
+          <Link
+            href="/billing"
+            aria-label="Billing"
+            aria-current={pathname === "/billing" ? "page" : undefined}
+          >
             <CreditCard />
             <span className="hidden sm:inline">Billing</span>
           </Link>
@@ -78,7 +96,8 @@ export function SiteHeader() {
         <UserButton
           appearance={{
             elements: {
-              userButtonTrigger: "focus:outline-none",
+              userButtonTrigger:
+                "min-h-10 min-w-10 justify-center rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring pointer-coarse:min-h-11 pointer-coarse:min-w-11",
             },
           }}
         >

@@ -2,13 +2,29 @@ import { auth } from "@clerk/nextjs/server"
 import { auth as triggerAuth } from "@trigger.dev/sdk"
 import { notFound } from "next/navigation"
 import { ReactFlowProvider } from "@xyflow/react"
+import { cache } from "react"
 
 import { liveblocks } from "@/lib/liveblocks"
+import { getEntitlements } from "@/lib/access"
 import { getWorkflow, listWorkflowRuns } from "@/features/workflows/data"
 import { Room } from "@/features/workflows/components/room"
 import { WorkflowShell } from "@/features/workflows/components/workflow-shell"
 import { WorkflowHeader } from "@/features/workflows/components/workflow-header"
 import { WorkflowRunsProvider } from "@/features/workflows/components/workflow-runs-provider"
+
+const loadWorkflow = cache(async (id: string) => {
+  if (!/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(id)) return null
+  const { orgId } = await auth()
+  return orgId ? { orgId, workflow: await getWorkflow(orgId, id) } : null
+})
+
+export async function generateMetadata({
+  params,
+}: PageProps<"/workflows/[id]">) {
+  const { id } = await params
+  const entry = await loadWorkflow(id)
+  return { title: entry?.workflow?.name ?? "Workflow not found" }
+}
 
 export default async function Page({
   params,
@@ -16,11 +32,10 @@ export default async function Page({
   params: Promise<{ id: string }>
 }) {
   const { id } = await params
-  const { orgId } = await auth()
-  if (!orgId) notFound()
-
-  const workflow = await getWorkflow(orgId, id)
-  if (!workflow) notFound()
+  const entry = await loadWorkflow(id)
+  if (!entry?.workflow) notFound()
+  const { orgId, workflow } = entry
+  const { hasPaidPlan, isPro } = await getEntitlements()
 
   // Rooms are private by default under ID-token auth. Grant write access to the
   // owning org, matching the `groupIds: [orgId]` issued by the auth endpoint.
@@ -62,7 +77,7 @@ export default async function Page({
   // single ReactFlowProvider wraps both to give them one shared React Flow store.
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <WorkflowHeader id={id} name={workflow.name} />
+      <WorkflowHeader key={id} id={id} name={workflow.name} />
       <div className="min-h-0 flex-1">
         <Room roomId={id}>
           <ReactFlowProvider>
@@ -71,7 +86,13 @@ export default async function Page({
               accessToken={runsToken}
               initialRuns={initialRuns}
             >
-              <WorkflowShell workflowId={id} />
+              <WorkflowShell
+                key={id}
+                workflowId={id}
+                workflowName={workflow.name}
+                hasPaidPlan={hasPaidPlan}
+                canRunPro={isPro}
+              />
             </WorkflowRunsProvider>
           </ReactFlowProvider>
         </Room>

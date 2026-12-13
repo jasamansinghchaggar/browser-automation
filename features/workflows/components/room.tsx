@@ -6,7 +6,7 @@ import {
   RoomProvider,
   ClientSideSuspense,
 } from "@liveblocks/react/suspense"
-import { Spinner } from "@/components/ui/spinner"
+import { WorkflowLoading } from "./workflow-loading"
 
 export function Room({
   roomId,
@@ -38,13 +38,7 @@ export function Room({
       }}
     >
       <RoomProvider id={roomId}>
-        <ClientSideSuspense
-          fallback={
-            <div className="flex h-full items-center justify-center">
-              <Spinner className="size-6 text-muted-foreground" />
-            </div>
-          }
-        >
+        <ClientSideSuspense fallback={<WorkflowLoading connecting />}>
           {children}
         </ClientSideSuspense>
       </RoomProvider>

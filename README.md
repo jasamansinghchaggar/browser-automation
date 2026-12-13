@@ -260,10 +260,12 @@ The Stagehand model runs through Browserbase Model Gateway, so no separate model
 Start the Trigger.dev development worker in a separate terminal:
 
 ```bash
-npx trigger.dev dev
+npm run trigger:dev
 ```
 
-The worker discovers tasks under `features/` using `trigger.config.ts`.
+The worker discovers tasks under `features/` using `trigger.config.ts` and reads
+local credentials from `.env.local`. The dev command disables Node's browser
+storage APIs for the worker, which doesn't need `localStorage`.
 
 ### 7. Run the app
 

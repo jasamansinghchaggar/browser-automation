@@ -32,6 +32,7 @@ export interface ConsoleRun {
   createdAt: Date
   isLive: boolean
   steps: RunStep[]
+  error?: string
   // The Browserbase session id to replay, present only once the run has finished.
   browserbaseSessionId?: string
   // The session id while the run is still executing, so the console can open a
@@ -89,6 +90,7 @@ export function WorkflowRunsProvider({
         createdAt: new Date(run.createdAt),
         isLive: false,
         steps: run.steps ?? [],
+        error: run.error ?? undefined,
         browserbaseSessionId: run.browserbaseSessionId ?? undefined,
       })
     }
@@ -98,13 +100,23 @@ export function WorkflowRunsProvider({
     // the database copy of the same run id.
     for (const run of realtimeRuns) {
       const isLive = isRunLive(run)
+      const stored = byId.get(run.id)
+      const steps = stepsForRealtime(run)
       byId.set(run.id, {
         id: run.id,
         status: run.status,
         createdAt: run.createdAt,
         isLive,
-        steps: stepsForRealtime(run),
-        browserbaseSessionId: run.output?.browserbaseSessionId,
+        steps: steps.length > 0 ? steps : (stored?.steps ?? []),
+        error:
+          stored?.error ??
+          run.error?.message ??
+          steps.find((step) => step.error)?.error,
+        browserbaseSessionId: !isLive
+          ? (run.output?.browserbaseSessionId ??
+            stored?.browserbaseSessionId ??
+            (run.metadata?.browserbaseSessionId as string | undefined))
+          : undefined,
         liveSessionId: isLive
           ? (run.metadata?.browserbaseSessionId as string | undefined)
           : undefined,
@@ -164,4 +176,8 @@ export function useLiveRun(): ConsoleRun | undefined {
 // console panel below the canvas renders as a list of runs to drill into.
 export function useConsoleRuns(): ConsoleRun[] {
   return useWorkflowRuns().runs
+}
+
+export function useRunHistoryError() {
+  return useWorkflowRuns().error
 }

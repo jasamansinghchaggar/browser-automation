@@ -1,61 +1,167 @@
 "use client"
 
-import { NodeIcon } from "@/features/workflows/components/node-icon"
-import { SessionReplay } from "@/features/workflows/components/session-replay"
-import {
-  useConsoleRuns,
-} from "@/features/workflows/components/workflow-runs-provider"
-import type { ConsoleSelection } from "@/features/workflows/components/logs-panel"
+import { useState } from "react"
+import Link from "next/link"
+import { Copy } from "lucide-react"
 
-// A short, centered note for when there's nothing concrete to show.
-function Note({ children }: { children: React.ReactNode }) {
-  return (
-    <div className="flex size-full items-center justify-center p-3 text-center text-xs text-muted-foreground">
-      {children}
-    </div>
-  )
-}
+import { Button } from "@/components/ui/button"
+import { BILLING_PATH } from "@/lib/plans"
+import { RunDate, runStatus, type ConsoleSelection } from "./logs-panel"
+import { NodeIcon } from "./node-icon"
+import { SessionReplay } from "./session-replay"
+import { useConsoleRuns } from "./workflow-runs-provider"
 
-// The output pane for whatever the logs have selected: a step's output, or a
-// whole run's session replay. It re-reads the shared run history so a
-// still-running step's output appears the moment it lands, without a re-select.
-export function InspectorPanel({ selection }: { selection: ConsoleSelection }) {
+export function InspectorPanel({
+  selection,
+  canWatch,
+  onViewLogs,
+}: {
+  selection: ConsoleSelection
+  canWatch: boolean
+  onViewLogs: () => void
+}) {
+  const [copyMessage, setCopyMessage] = useState("")
   const runs = useConsoleRuns()
-  const run = runs.find((r) => r.id === selection.runId)
+  const run = runs.find((entry) => entry.id === selection.runId)
 
-  // A run's replay stands for the whole session — play it instead of any step.
+  if (!run)
+    return (
+      <p className="p-4 text-sm text-muted-foreground">
+        This run is no longer available in history.
+      </p>
+    )
+
   if (selection.kind === "replay") {
-    if (!run?.browserbaseSessionId) {
-      return <Note>This recording is no longer available.</Note>
-    }
-    return <SessionReplay sessionId={run.browserbaseSessionId} />
+    if (!canWatch)
+      return (
+        <p className="p-4 text-sm">
+          Session replay requires Pro.{" "}
+          <Link className="underline" href={BILLING_PATH}>
+            View plans
+          </Link>
+        </p>
+      )
+    if (!run.browserbaseSessionId || run.isLive)
+      return (
+        <p className="p-4 text-sm text-muted-foreground">
+          This recording isn’t available.
+        </p>
+      )
+    return (
+      <SessionReplay
+        key={run.browserbaseSessionId}
+        sessionId={run.browserbaseSessionId}
+        onViewLogs={onViewLogs}
+      />
+    )
   }
 
-  const step = run?.steps.find((s) => s.nodeId === selection.nodeId)
+  if (selection.kind === "run") {
+    return (
+      <div className="flex flex-col gap-3 p-4 text-sm">
+        <h3 className="font-semibold">
+          <RunDate date={run.createdAt} />
+        </h3>
+        <p>Status: {runStatus(run.status)}</p>
+        {run.error && (
+          <p className="wrap-anywhere text-destructive">{run.error}</p>
+        )}
+        <h4 className="font-medium">Step log</h4>
+        {run.steps.length === 0 ? (
+          <p className="text-muted-foreground">
+            No step logs are available for this run.
+          </p>
+        ) : (
+          <ol className="ml-5 flex list-decimal flex-col gap-2">
+            {run.steps.map((step) => (
+              <li key={step.nodeId} className="wrap-anywhere">
+                {step.title}:{" "}
+                {step.status === "running" && !run.isLive
+                  ? "Interrupted"
+                  : runStatus(step.status)}
+                {step.error && <p className="text-destructive">{step.error}</p>}
+              </li>
+            ))}
+          </ol>
+        )}
+      </div>
+    )
+  }
 
-  // The selected step can vanish if its run drops out of the realtime window.
-  if (!step) return <Note>This step is no longer available.</Note>
+  const step =
+    selection.kind === "step"
+      ? run.steps.find((entry) => entry.nodeId === selection.nodeId)
+      : undefined
+  if (!step)
+    return (
+      <p className="p-4 text-sm text-muted-foreground">
+        This step is no longer available.
+      </p>
+    )
+  const output = JSON.stringify(step.output, null, 2)
 
   return (
-    <div className="flex size-full flex-col">
-      <div className="flex items-center gap-2 border-b border-border px-3 py-2">
-        <NodeIcon type={step.type} />
-        <span className="truncate text-xs font-semibold">{step.title}</span>
+    <div className="flex min-w-0 flex-col gap-3 p-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="flex min-w-0 items-center gap-2 font-semibold">
+          <NodeIcon type={step.type} />
+          {step.title}
+        </h3>
+        {output !== undefined && (
+          <Button
+            size="sm"
+            variant="outline"
+            className="pointer-coarse:min-h-11"
+            onClick={async () => {
+              try {
+                await navigator.clipboard.writeText(output)
+                setCopyMessage("Output copied.")
+              } catch {
+                setCopyMessage(
+                  "Couldn’t copy output. You can select and copy it manually."
+                )
+              }
+            }}
+          >
+            <Copy /> Copy output
+          </Button>
+        )}
       </div>
-      {step.error ? (
-        <pre className="min-h-0 flex-1 overflow-auto whitespace-pre-wrap break-words p-3 font-mono text-xs text-destructive">
+      <p className="text-sm text-muted-foreground">
+        Status:{" "}
+        {step.status === "running" && !run.isLive
+          ? "Interrupted"
+          : runStatus(step.status)}
+      </p>
+      <p
+        role="status"
+        className={copyMessage ? "text-sm text-muted-foreground" : "sr-only"}
+      >
+        {copyMessage}
+      </p>
+      {step.error && (
+        <pre className="text-sm wrap-anywhere whitespace-pre-wrap text-destructive">
           {step.error}
         </pre>
-      ) : step.output !== undefined ? (
-        <pre className="min-h-0 flex-1 overflow-auto p-3 font-mono text-xs">
-          {JSON.stringify(step.output, null, 2)}
+      )}
+      {output !== undefined ? (
+        <pre
+          tabIndex={0}
+          aria-label="Structured step output"
+          className="overflow-x-auto rounded-md bg-muted p-3 text-xs focus-visible:outline-2 focus-visible:outline-ring"
+        >
+          {output}
         </pre>
-      ) : step.status === "pending" ? (
-        <Note>This step hasn&apos;t run yet.</Note>
-      ) : step.status === "running" ? (
-        <Note>Waiting for this step to finish…</Note>
       ) : (
-        <Note>This step produced no output.</Note>
+        !step.error && (
+          <p className="text-sm text-muted-foreground">
+            {step.status === "pending"
+              ? "This step hasn’t run yet."
+              : step.status === "running" && run.isLive
+                ? "Waiting for this step to finish…"
+                : "This step produced no output."}
+          </p>
+        )
       )}
     </div>
   )

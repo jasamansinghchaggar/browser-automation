@@ -11,6 +11,9 @@ import { Spinner } from "@/components/ui/spinner"
 import { PREMIUM_NODES } from "@/lib/plans"
 import { cn } from "@/lib/utils"
 
+const handleClass =
+  "size-8! rounded-full! border-0! bg-transparent! pointer-coarse:size-11! after:pointer-events-none after:absolute after:inset-1/2 after:size-3 after:-translate-1/2 after:rounded-full after:border-2 after:border-background after:bg-foreground"
+
 function StepNodeComponent({ id, data, selected }: NodeProps<StepNodeType>) {
   const { type, kind, title, values } = data
   const def = nodeRegistry[type]
@@ -41,8 +44,8 @@ function StepNodeComponent({ id, data, selected }: NodeProps<StepNodeType>) {
         <Handle
           type="target"
           position={Position.Left}
-          style={{ transform: "translate(-100%, -50%)" }}
-          className="h-3.5! w-1.5! min-w-0! rounded-l-xs! rounded-r-none! border-0! bg-border!"
+          aria-label={`Connect into ${title}`}
+          className={handleClass}
         />
       )}
 
@@ -87,8 +90,8 @@ function StepNodeComponent({ id, data, selected }: NodeProps<StepNodeType>) {
       <Handle
         type="source"
         position={Position.Right}
-        style={{ transform: "translate(100%, -50%)" }}
-        className="h-3.5! w-1.5! min-w-0! rounded-l-none! rounded-r-xs! border-0! bg-border!"
+        aria-label={`Connect from ${title}`}
+        className={handleClass}
       />
     </div>
   )

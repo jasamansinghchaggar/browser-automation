@@ -1,35 +1,181 @@
+"use client"
+
+import { useRef, useState } from "react"
+import { useReactFlow, useStore } from "@xyflow/react"
+
+import { Button } from "@/components/ui/button"
 import {
   ResizableHandle,
   ResizablePanel,
   ResizablePanelGroup,
 } from "@/components/ui/resizable"
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+} from "@/components/ui/sheet"
+import { useIsMobile } from "@/hooks/use-mobile"
+import type { StepNodeType } from "@/features/workflows/nodes/node-registry"
 
 import { Canvas } from "./canvas"
 import { ConsolePanel } from "./console-panel"
-import { RightSidebar } from "./right-sidebar"
+import {
+  RightSidebar,
+  RunButton,
+  StepPalette,
+  StepSettings,
+  WorkflowActions,
+  type EditorTab,
+} from "./right-sidebar"
 
-interface WorkflowShellProps {
+export function WorkflowShell({
+  workflowId,
+  workflowName,
+  hasPaidPlan,
+  canRunPro,
+}: {
   workflowId: string
-}
+  workflowName: string
+  hasPaidPlan: boolean
+  canRunPro: boolean
+}) {
+  const isMobile = useIsMobile()
+  const selected = useStore((state) =>
+    state.nodes.find((node) => node.selected)
+  ) as StepNodeType | undefined
+  const { fitView, setNodes } = useReactFlow<StepNodeType>()
+  const [tab, setTab] = useState<EditorTab>("add")
+  const [selectedId, setSelectedId] = useState(selected?.id)
+  const [drawer, setDrawer] = useState<EditorTab | null>(null)
+  const [showErrors, setShowErrors] = useState(false)
+  const returnFocus = useRef<HTMLElement | null>(null)
 
-export function WorkflowShell({ workflowId }: WorkflowShellProps) {
+  if (selected?.id !== selectedId) {
+    setSelectedId(selected?.id)
+    if (selected) setTab("settings")
+  }
+
+  const openDrawer = (next: EditorTab) => {
+    returnFocus.current =
+      document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null
+    setDrawer(next)
+  }
+
+  const showIssue = (nodeId: string) => {
+    setShowErrors(true)
+    setNodes((nodes) =>
+      nodes.map((node) => ({ ...node, selected: node.id === nodeId }))
+    )
+    void fitView({ nodes: [{ id: nodeId }], maxZoom: 1 })
+    setTab("settings")
+    if (isMobile) openDrawer("settings")
+    else
+      document.querySelector<HTMLElement>("[data-step-settings-tab]")?.focus()
+  }
+
   return (
-    <ResizablePanelGroup orientation="horizontal" className="size-full">
-      <ResizablePanel minSize="30rem">
-        <ResizablePanelGroup orientation="vertical">
-          <ResizablePanel minSize="18rem">
-            <Canvas />
-          </ResizablePanel>
-          <ResizableHandle />
-          <ResizablePanel defaultSize="8rem" minSize="6rem">
-            <ConsolePanel />
-          </ResizablePanel>
-        </ResizablePanelGroup>
-      </ResizablePanel>
-      <ResizableHandle />
-      <ResizablePanel defaultSize="16rem" minSize="14rem" maxSize="36rem">
-        <RightSidebar workflowId={workflowId} />
-      </ResizablePanel>
-    </ResizablePanelGroup>
+    <div className="flex size-full min-h-64 flex-col">
+      <div className="sticky top-0 z-10 flex shrink-0 flex-wrap items-center justify-between gap-2 border-b bg-background px-2 py-1.5">
+        <RunButton
+          workflowId={workflowId}
+          canRunPro={canRunPro}
+          onIssue={showIssue}
+        />
+        <div className="flex flex-wrap items-center gap-1">
+          <Button
+            variant="outline"
+            size="sm"
+            className="md:hidden pointer-coarse:min-h-11"
+            onClick={() => openDrawer("add")}
+          >
+            Add Steps
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            className="md:hidden pointer-coarse:min-h-11"
+            onClick={() => openDrawer("settings")}
+          >
+            Step Settings
+          </Button>
+          <ConsolePanel canWatch={canRunPro} />
+          <WorkflowActions
+            workflowId={workflowId}
+            workflowName={workflowName}
+          />
+        </div>
+      </div>
+      <ResizablePanelGroup orientation="horizontal" className="min-h-0 flex-1">
+        <ResizablePanel minSize="12rem">
+          <Canvas />
+        </ResizablePanel>
+        {!isMobile && (
+          <>
+            <ResizableHandle className="hidden md:flex" />
+            <ResizablePanel
+              defaultSize="16rem"
+              minSize="14rem"
+              maxSize="36rem"
+              groupResizeBehavior="preserve-pixel-size"
+              className="hidden md:block"
+            >
+              <RightSidebar
+                selected={selected}
+                tab={tab}
+                setTab={setTab}
+                hasPaidPlan={hasPaidPlan}
+                showErrors={showErrors}
+              />
+            </ResizablePanel>
+          </>
+        )}
+      </ResizablePanelGroup>
+      {isMobile && (
+        <Sheet
+          open={drawer !== null}
+          onOpenChange={(open) => {
+            if (!open) setDrawer(null)
+          }}
+        >
+          <SheetContent
+            side="bottom"
+            className="gap-0 data-[side=bottom]:h-[min(80dvh,36rem)]"
+            onCloseAutoFocus={(event) => {
+              event.preventDefault()
+              returnFocus.current?.focus()
+            }}
+          >
+            <SheetHeader className="min-h-14 shrink-0 border-b pr-16">
+              <SheetTitle>
+                {drawer === "settings" ? "Step Settings" : "Add Steps"}
+              </SheetTitle>
+              <SheetDescription className="sr-only">
+                {drawer === "settings"
+                  ? "Edit the selected workflow step."
+                  : "Choose a step to add to the canvas."}
+              </SheetDescription>
+            </SheetHeader>
+            <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+              {drawer === "settings" ? (
+                <StepSettings
+                  key={selected?.id}
+                  node={selected}
+                  showErrors={showErrors}
+                />
+              ) : (
+                <StepPalette
+                  hasPaidPlan={hasPaidPlan}
+                  onAdded={() => setDrawer(null)}
+                />
+              )}
+            </div>
+          </SheetContent>
+        </Sheet>
+      )}
+    </div>
   )
 }

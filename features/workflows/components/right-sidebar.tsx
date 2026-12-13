@@ -1,9 +1,10 @@
 "use client"
 
-import { useState, useTransition } from "react"
+import { useId, useRef, useState, useTransition } from "react"
+import Link from "next/link"
+import { useRouter } from "next/navigation"
 import { useReactFlow, useStore } from "@xyflow/react"
 import { Lock, MoreHorizontal, Play, Square, Trash2 } from "lucide-react"
-import { toast } from "sonner"
 
 import {
   Accordion,
@@ -11,6 +12,15 @@ import {
   AccordionItem,
   AccordionTrigger,
 } from "@/components/ui/accordion"
+import {
+  AlertDialog,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog"
 import { Button } from "@/components/ui/button"
 import {
   DropdownMenu,
@@ -18,21 +28,19 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
+import {
+  Field,
+  FieldDescription,
+  FieldError,
+  FieldGroup,
+  FieldLabel,
+} from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
-import { Label } from "@/components/ui/label"
-import { ResizablePanel } from "@/components/ui/resizable"
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Textarea } from "@/components/ui/textarea"
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select"
-
 import { ProBadge } from "@/components/pro-badge"
-import { PREMIUM_NODES } from "@/lib/plans"
+import { BILLING_PATH, PREMIUM_NODES } from "@/lib/plans"
 import {
   cancelWorkflowRunAction,
   deleteWorkflowAction,
@@ -40,472 +48,526 @@ import {
 } from "@/features/workflows/actions"
 import { NodeIcon } from "@/features/workflows/components/node-icon"
 import { useLiveRun } from "@/features/workflows/components/workflow-runs-provider"
-import { useEntitlements } from "@/features/workflows/hooks/use-entitlements"
 import { useUpstreamConnections } from "@/features/workflows/hooks/use-upstream-connections"
-import { validateGraph } from "@/features/workflows/lib/validate-graph"
+import {
+  fieldError,
+  getGraphIssues,
+} from "@/features/workflows/lib/validate-graph"
 import {
   nodeRegistry,
   type NodeDefinition,
-  type NodeField,
   type NodeType,
-  type StepNodeKind,
   type StepNodeType,
 } from "@/features/workflows/nodes/node-registry"
 
-// This file builds up to the RightSidebar component exported at the bottom: a
-// header with workflow actions (delete, run), then two tabs — a Toolbar for
-// adding nodes and an Editor for tweaking the selected node. Each helper below is
-// defined just above the block that uses it.
+export type EditorTab = "add" | "settings"
+const nodeTypes = Object.keys(nodeRegistry) as NodeType[]
 
-// ---------------------------------------------------------------------------
-// Shared pieces — used by both the Toolbar and the Editor.
-// ---------------------------------------------------------------------------
-
-// A titled, scrollable panel. Each tab renders its content inside one.
-function Section({
-  title,
-  icon,
-  children,
+export function StepSettings({
+  node,
+  showErrors,
 }: {
-  title: string
-  icon?: React.ReactNode
-  children: React.ReactNode
+  node: StepNodeType | undefined
+  showErrors: boolean
 }) {
+  const { updateNodeData } = useReactFlow<StepNodeType>()
+  const connections = useUpstreamConnections()
+  const [activeFieldKey, setActiveFieldKey] = useState<string | null>(null)
+  const id = useId()
+
+  if (!node)
+    return (
+      <p className="p-3 text-sm text-muted-foreground">
+        Select a step on the canvas to edit its settings.
+      </p>
+    )
+
+  const { type, title, values } = node.data
+  const definition: NodeDefinition = nodeRegistry[type]
+  const target =
+    definition.fields.find(
+      (field) => field.key === activeFieldKey && !field.options
+    ) ?? definition.fields.find((field) => !field.options)
+
+  const updateValue = (key: string, value: string) => {
+    updateNodeData(node.id, (current) => ({
+      values: { ...current.data.values, [key]: value },
+    }))
+  }
+
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <div className="flex items-center gap-2 border-y border-border bg-card px-3 py-1.5 text-sm font-semibold">
-        {icon}
+    <div className="flex flex-col gap-4 p-3">
+      <h3 className="flex items-center gap-2 text-sm font-semibold">
+        <NodeIcon type={type} />
         {title}
-      </div>
-      <div className="min-h-0 flex-1 overflow-y-auto">{children}</div>
+      </h3>
+      {definition.fields.length === 0 && (
+        <p className="text-sm text-muted-foreground">
+          This step has no settings.
+        </p>
+      )}
+      <FieldGroup className="gap-4">
+        {definition.fields.map((field) => {
+          const fieldId = `${id}-${field.key}`
+          const value = values[field.key] ?? ""
+          const error =
+            showErrors || value.trim() ? fieldError(field, value) : undefined
+          const hint = field.hint ?? field.placeholder
+          const props = {
+            id: fieldId,
+            value,
+            "aria-required": field.required,
+            "aria-invalid": Boolean(error),
+            "aria-describedby":
+              [hint && `${fieldId}-hint`, error && `${fieldId}-error`]
+                .filter(Boolean)
+                .join(" ") || undefined,
+            onFocus: () => {
+              if (!field.options) setActiveFieldKey(field.key)
+            },
+            onChange: (
+              event: React.ChangeEvent<
+                HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement
+              >
+            ) => updateValue(field.key, event.target.value),
+          }
+
+          return (
+            <Field
+              key={field.key}
+              data-invalid={Boolean(error)}
+              className="gap-1.5"
+            >
+              <FieldLabel htmlFor={fieldId}>
+                {field.label}
+                {field.required && <span aria-hidden="true">*</span>}
+              </FieldLabel>
+              {field.options ? (
+                <NativeSelect {...props} className="w-full">
+                  <NativeSelectOption value="">
+                    Select an option
+                  </NativeSelectOption>
+                  {field.options.map((option) => (
+                    <NativeSelectOption key={option.value} value={option.value}>
+                      {option.label}
+                    </NativeSelectOption>
+                  ))}
+                </NativeSelect>
+              ) : field.multiline ? (
+                <Textarea {...props} placeholder={field.placeholder} />
+              ) : (
+                <Input
+                  {...props}
+                  type={field.inputType ?? "text"}
+                  placeholder={field.placeholder}
+                />
+              )}
+              {hint && (
+                <FieldDescription id={`${fieldId}-hint`}>
+                  {hint}
+                </FieldDescription>
+              )}
+              {error && (
+                <FieldError id={`${fieldId}-error`}>{error}</FieldError>
+              )}
+            </Field>
+          )
+        })}
+      </FieldGroup>
+      {target && connections.length > 0 && (
+        <section
+          aria-labelledby={`${id}-connections`}
+          className="flex flex-col gap-2"
+        >
+          <h3 id={`${id}-connections`} className="text-sm font-medium">
+            Upstream outputs
+          </h3>
+          <p className="text-xs text-muted-foreground" aria-live="polite">
+            Insert into: <strong>{target.label}</strong>
+          </p>
+          <div className="flex flex-wrap gap-1.5">
+            {connections.map((connection) => (
+              <Button
+                key={connection.token}
+                type="button"
+                size="sm"
+                variant="outline"
+                className="max-w-full pointer-coarse:min-h-11"
+                aria-label={`Insert ${connection.label} into ${target.label}`}
+                onClick={() =>
+                  updateValue(
+                    target.key,
+                    (values[target.key] ?? "") + connection.token
+                  )
+                }
+              >
+                <NodeIcon type={connection.nodeType} />
+                <span className="truncate">{connection.label}</span>
+              </Button>
+            ))}
+          </div>
+        </section>
+      )}
     </div>
   )
 }
 
-// ---------------------------------------------------------------------------
-// Editor tab — edits the fields of the selected node.
-// ---------------------------------------------------------------------------
-
-// A single editor field for a node property. Renders a multi-line textarea when
-// the field opts in via `multiline`, otherwise a single-line input.
-function Field({
-  field,
-  value,
-  onChange,
-  onFocus,
+export function StepPalette({
+  hasPaidPlan,
+  onAdded,
 }: {
-  field: NodeField
-  value: string
-  onChange: (value: string) => void
-  // Fires when the field gains focus, so the Connections chips know which
-  // field a clicked token should land in.
-  onFocus: () => void
+  hasPaidPlan: boolean
+  onAdded?: () => void
 }) {
-  if (field.options) {
-    return (
-      <Select value={value || undefined} onValueChange={onChange}>
-        <SelectTrigger id={field.key} className="w-full" onFocus={onFocus}>
-          <SelectValue placeholder={field.placeholder ?? "Select…"} />
-        </SelectTrigger>
-        <SelectContent>
-          {field.options.map((option) => (
-            <SelectItem key={option.value} value={option.value}>
-              {option.label}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
-    )
-  }
-
-  if (field.multiline) {
-    return (
-      <Textarea
-        id={field.key}
-        value={value}
-        placeholder={field.placeholder}
-        onFocus={onFocus}
-        onChange={(e) => onChange(e.target.value)}
-      />
-    )
-  }
-
-  return (
-    <Input
-      id={field.key}
-      value={value}
-      placeholder={field.placeholder}
-      onFocus={onFocus}
-      onChange={(e) => onChange(e.target.value)}
-    />
-  )
-}
-
-// The Editor tab: one input per field on the selected node, or an empty state.
-function Inspector({ node }: { node: StepNodeType | undefined }) {
-  const { updateNodeData } = useReactFlow<StepNodeType>()
-  // Outputs of every node upstream of the selected one, as insertable {{ }}
-  // tokens. Empty when nothing feeds into this node.
-  const connections = useUpstreamConnections()
-  // The field a clicked chip inserts into — whichever was focused most recently.
-  // Reset per selected node since this component is keyed by node id.
-  const [activeFieldKey, setActiveFieldKey] = useState<string | null>(null)
-
-  if (!node) {
-    return (
-      <Section title="Editor">
-        <p className="p-3 text-sm text-muted-foreground">No node selected</p>
-      </Section>
-    )
-  }
-
-  const { type, title, values } = node.data
-  const def: NodeDefinition = nodeRegistry[type]
-
-  // Untouched fields fall back to the first one, so a chip always has a home.
-  const targetKey = activeFieldKey ?? def.fields[0]?.key
-
-  const insertToken = (token: string) => {
-    if (!targetKey) return
-    updateNodeData(node.id, {
-      values: { ...values, [targetKey]: (values[targetKey] ?? "") + token },
-    })
-  }
-
-  return (
-    <Section title={title} icon={<NodeIcon type={type} />}>
-      <div className="flex flex-col gap-3 p-3">
-        {def.fields.length === 0 ? (
-          <p className="text-xs text-muted-foreground">No properties</p>
-        ) : (
-          def.fields.map((field) => (
-            <div key={field.key} className="flex flex-col gap-1.5">
-              <Label htmlFor={field.key} className="text-xs">
-                {field.label}
-                {field.required && <span className="text-destructive">*</span>}
-              </Label>
-              <Field
-                field={field}
-                value={values[field.key] ?? ""}
-                onFocus={() => setActiveFieldKey(field.key)}
-                onChange={(value) => {
-                  updateNodeData(node.id, {
-                    values: { ...values, [field.key]: value },
-                  })
-                }}
-              />
-            </div>
-          ))
-        )}
-
-        {/* Available upstream outputs — click to drop a token into the last
-            focused field (or the first field if none has been touched). */}
-        {connections.length > 0 && (
-          <div className="flex flex-col gap-1.5">
-            <Label className="text-xs">Connections</Label>
-            <div className="flex flex-wrap gap-1.5">
-              {connections.map((connection) => (
-                <button
-                  key={connection.token}
-                  type="button"
-                  onClick={() => insertToken(connection.token)}
-                  className="flex max-w-full items-center gap-1.5 rounded-md border border-border bg-card px-1.5 py-1 text-xs hover:bg-accent"
-                >
-                  <NodeIcon type={connection.nodeType} className="size-4" />
-                  <span className="truncate">{connection.label}</span>
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
-      </div>
-    </Section>
-  )
-}
-
-// ---------------------------------------------------------------------------
-// Toolbar tab — adds nodes to the canvas, grouped by kind.
-// ---------------------------------------------------------------------------
-
-// The Toolbar's groups, one accordion section per node kind.
-const sections: { kind: StepNodeKind; label: string }[] = [
-  { kind: "trigger", label: "Triggers" },
-  { kind: "action", label: "Actions" },
-]
-
-// Every node type from the registry, filtered into the groups below.
-const definitions = Object.values(nodeRegistry)
-
-// Node types that only orgs on the Pro plan can add. The Agent node is our most
-// expensive node, so it's gated; every other node stays free to keep workflow
-// building open to everyone. The list lives in lib/plans so the palette and the
-// entitlements check can't drift.
-const premiumNodes = PREMIUM_NODES
-
-// The Toolbar tab: a button per node type that adds it to the canvas.
-function Palette() {
-  // The shared React Flow store (lifted to a provider above the canvas and this
-  // sidebar) lets us read the current nodes/viewport and add to them from here.
   const { getNodes, getViewport, addNodes } = useReactFlow<StepNodeType>()
-  // The pane's measured size, used to find the center of the current view.
-  const width = useStore((s) => s.width)
-  const height = useStore((s) => s.height)
-  // Whether the active org is on Pro, plus a way to send them to upgrade. Gates
-  // the premium nodes below.
-  const { isLoaded, isPro, goToUpgrade } = useEntitlements()
-
-  // A premium node is locked until the plan check has loaded and confirms Pro.
-  // We wait for `isLoaded` so a Pro org never flashes a locked state on mount.
-  const isLocked = (type: NodeType) =>
-    premiumNodes.has(type) && isLoaded && !isPro
+  const width = useStore((state) => state.width)
+  const height = useStore((state) => state.height)
+  const hasStart = useStore((state) =>
+    state.nodes.some((node) => node.data.kind === "trigger")
+  )
 
   const add = (type: NodeType) => {
-    // Premium nodes route to upgrade instead of being added for non-pro orgs.
-    if (isLocked(type)) {
-      goToUpgrade()
-      return
-    }
-
-    const def = nodeRegistry[type]
+    if (PREMIUM_NODES.has(type) && !hasPaidPlan) return
+    const definition = nodeRegistry[type]
     const nodes = getNodes()
-
-    // Only one trigger is allowed — a workflow has a single entry point.
     if (
-      def.kind === "trigger" &&
-      nodes.some((n) => n.data.kind === "trigger")
-    ) {
-      toast.error("A workflow can only have one trigger.")
+      definition.kind === "trigger" &&
+      nodes.some((node) => node.data.kind === "trigger")
+    )
       return
-    }
-
-    // Number nodes of the same type (e.g. "Open URL 1", "Open URL 2") so
-    // duplicates stay easy to tell apart.
-    const count = nodes.filter((n) => n.data.type === type).length
-    const title = `${def.label} ${count + 1}`
-
-    // Drop the node in the middle of the current view. The viewport transform
-    // maps a flow point p to the screen as p * zoom + {x, y}, so the pane center
-    // in flow coordinates is (center - offset) / zoom.
+    const titles = new Set(
+      nodes
+        .filter((node) => node.data.type === type)
+        .map((node) => node.data.title)
+    )
+    let number = titles.size + 1
+    while (titles.has(`${definition.label} ${number}`)) number++
     const { x, y, zoom } = getViewport()
-    const position = {
-      x: (width / 2 - x) / zoom,
-      y: (height / 2 - y) / zoom,
-    }
-
     addNodes({
       id: crypto.randomUUID(),
       type: "step",
-      position,
-      data: { type, kind: def.kind, title, values: {} },
+      position: {
+        x: (width / 2 - x) / zoom - 100,
+        y: (height / 2 - y) / zoom + 55,
+      },
+      data: {
+        type,
+        kind: definition.kind,
+        title:
+          definition.kind === "trigger"
+            ? definition.label
+            : `${definition.label} ${number}`,
+        values: {},
+      },
+    })
+    onAdded?.()
+  }
+
+  return (
+    <Accordion
+      type="multiple"
+      defaultValue={["action", "trigger"]}
+      className="px-3 py-2"
+    >
+      {(["action", "trigger"] as const).map((kind) => (
+        <AccordionItem key={kind} value={kind}>
+          <AccordionTrigger>
+            {kind === "action" ? "Actions" : "Triggers"}
+          </AccordionTrigger>
+          <AccordionContent className="flex flex-col gap-1">
+            {nodeTypes
+              .filter((type) => nodeRegistry[type].kind === kind)
+              .map((type) => {
+                const definition = nodeRegistry[type]
+                const premium = PREMIUM_NODES.has(type)
+                const locked = premium && !hasPaidPlan
+                const label = (
+                  <>
+                    <NodeIcon type={type} />
+                    {definition.label}
+                    {premium && <ProBadge className="ml-auto" />}
+                    {locked && <Lock aria-hidden="true" />}
+                  </>
+                )
+                const className =
+                  "w-full justify-start gap-2 px-1.5 pointer-coarse:min-h-11"
+                return locked ? (
+                  <Button
+                    key={type}
+                    variant="ghost"
+                    className={className}
+                    asChild
+                  >
+                    <Link
+                      href={BILLING_PATH}
+                      aria-label={`${definition.label} requires Pro. View plans.`}
+                    >
+                      {label}
+                    </Link>
+                  </Button>
+                ) : (
+                  <Button
+                    key={type}
+                    variant="ghost"
+                    className={className}
+                    disabled={kind === "trigger" && hasStart}
+                    onClick={() => add(type)}
+                  >
+                    {label}
+                    {kind === "trigger" && hasStart && (
+                      <span className="ml-auto text-xs text-muted-foreground">
+                        Already added
+                      </span>
+                    )}
+                  </Button>
+                )
+              })}
+          </AccordionContent>
+        </AccordionItem>
+      ))}
+    </Accordion>
+  )
+}
+
+export function WorkflowActions({
+  workflowId,
+  workflowName,
+}: {
+  workflowId: string
+  workflowName: string
+}) {
+  const router = useRouter()
+  const button = useRef<HTMLButtonElement>(null)
+  const [open, setOpen] = useState(false)
+  const [error, setError] = useState("")
+  const [pending, startTransition] = useTransition()
+  const openingDialog = useRef(false)
+
+  return (
+    <>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button
+            ref={button}
+            size="icon"
+            variant="ghost"
+            aria-label="Workflow actions"
+          >
+            <MoreHorizontal />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent
+          align="end"
+          onCloseAutoFocus={(event) => {
+            if (openingDialog.current) {
+              openingDialog.current = false
+              event.preventDefault()
+            }
+          }}
+        >
+          <DropdownMenuItem
+            variant="destructive"
+            onSelect={() => {
+              openingDialog.current = true
+              setError("")
+              setOpen(true)
+            }}
+          >
+            <Trash2 /> Delete workflow
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+      <AlertDialog
+        open={open}
+        onOpenChange={(next) => {
+          if (!pending) setOpen(next)
+        }}
+      >
+        <AlertDialogContent
+          className="max-h-[90dvh] max-w-[calc(100%-2rem)] overflow-y-auto motion-reduce:animate-none"
+          onCloseAutoFocus={(event) => {
+            event.preventDefault()
+            button.current?.focus()
+          }}
+        >
+          <AlertDialogHeader>
+            <AlertDialogTitle className="wrap-anywhere">
+              Delete “{workflowName}”?
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              This permanently deletes the workflow and its run history. This
+              can’t be undone.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          {error && (
+            <p role="alert" className="text-sm text-destructive">
+              {error}
+            </p>
+          )}
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={pending}>Cancel</AlertDialogCancel>
+            <Button
+              variant="destructive"
+              disabled={pending}
+              onClick={() => {
+                setError("")
+                startTransition(async () => {
+                  try {
+                    await deleteWorkflowAction(workflowId)
+                    router.replace("/")
+                  } catch {
+                    setError("Couldn’t delete this workflow. Try again.")
+                  }
+                })
+              }}
+            >
+              {pending ? "Deleting…" : "Delete workflow"}
+            </Button>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </>
+  )
+}
+
+export function RunButton({
+  workflowId,
+  canRunPro,
+  onIssue,
+}: {
+  workflowId: string
+  canRunPro: boolean
+  onIssue: (nodeId: string) => void
+}) {
+  const { getNodes, getEdges } = useReactFlow<StepNodeType>()
+  const nodes = useStore((state) => state.nodes) as StepNodeType[]
+  const edges = useStore((state) => state.edges)
+  const liveRun = useLiveRun()
+  const [pending, startTransition] = useTransition()
+  const [error, setError] = useState("")
+  const id = useId()
+  const premium =
+    !canRunPro && nodes.find((node) => PREMIUM_NODES.has(node.data.type))
+  const issue = premium
+    ? { nodeId: premium.id, message: `${premium.data.title} requires Pro.` }
+    : getGraphIssues({ nodes, edges })[0]
+  const affectedNodeId = issue?.nodeId
+
+  const runOrStop = () => {
+    setError("")
+    startTransition(async () => {
+      try {
+        if (liveRun) {
+          await cancelWorkflowRunAction(liveRun.id)
+        } else {
+          await runWorkflowAction({
+            id: workflowId,
+            graph: { nodes: getNodes(), edges: getEdges() },
+          })
+        }
+      } catch {
+        setError(
+          liveRun
+            ? "Couldn’t stop the run. Try again."
+            : "Couldn’t start the run. Try again."
+        )
+      }
     })
   }
 
   return (
-    <Section title="Toolbar">
-      <Accordion
-        type="multiple"
-        defaultValue={sections.map((s) => s.kind)}
-        className="px-3 py-2"
-      >
-        {sections.map((section) => (
-          <AccordionItem
-            key={section.kind}
-            value={section.kind}
-            className="not-last:border-b-0"
-          >
-            <AccordionTrigger className="py-2 text-xs font-medium text-muted-foreground hover:no-underline">
-              {section.label}
-            </AccordionTrigger>
-            <AccordionContent className="flex flex-col gap-0.5">
-              {definitions
-                .filter((def) => def.kind === section.kind)
-                .map((def) => {
-                  const type = def.type as NodeType
-                  const isPremium = premiumNodes.has(type)
-                  const locked = isLocked(type)
-                  return (
-                    <Button
-                      key={def.type}
-                      variant="ghost"
-                      onClick={() => add(type)}
-                      title={
-                        locked ? "Upgrade to Pro to add this node" : undefined
-                      }
-                      className="justify-start gap-2.5 px-1.5 text-xs"
-                    >
-                      <NodeIcon type={type} />
-                      {def.label}
-                      {(isPremium || locked) && (
-                        <span className="ml-auto flex items-center gap-1.5">
-                          {isPremium && <ProBadge />}
-                          {locked && (
-                            <Lock className="size-3.5 text-muted-foreground" />
-                          )}
-                        </span>
-                      )}
-                    </Button>
-                  )
-                })}
-            </AccordionContent>
-          </AccordionItem>
-        ))}
-      </Accordion>
-    </Section>
-  )
-}
-
-// ---------------------------------------------------------------------------
-// Header — workflow-level actions shown above the tabs.
-// ---------------------------------------------------------------------------
-
-// The "..." menu for workflow-level actions.
-function ActionsMenu({ workflowId }: { workflowId: string }) {
-  const [isPending, startTransition] = useTransition()
-
-  return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <Button size="icon" variant="ghost">
-          <MoreHorizontal />
-        </Button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" className="min-w-48">
-        <DropdownMenuItem
-          variant="destructive"
-          disabled={isPending}
-          className="text-xs [&_svg:not([class*='size-'])]:size-3.5"
-          onSelect={(e) => {
-            // Keep the menu mounted while the delete runs so the disabled state
-            // stays visible. Running inside a transition lets the router handle
-            // the action's redirect home on success.
-            e.preventDefault()
-            startTransition(async () => {
-              await deleteWorkflowAction(workflowId)
-            })
-          }}
-        >
-          <Trash2 />
-          Delete workflow
-        </DropdownMenuItem>
-      </DropdownMenuContent>
-    </DropdownMenu>
-  )
-}
-
-// Toggles between running the current workflow and stopping the run in flight.
-// While a run is live it becomes a Stop button that cancels that run; otherwise
-// it validates the graph and kicks off a new run.
-function RunButton({ workflowId }: { workflowId: string }) {
-  const { getNodes, getEdges } = useReactFlow<StepNodeType>()
-  const [isPending, startTransition] = useTransition()
-  // The run in flight, if any. At most one is live at a time, so its presence
-  // decides which mode the button is in.
-  const liveRun = useLiveRun()
-
-  if (liveRun) {
-    return (
+    <div className="flex min-w-0 flex-wrap items-center gap-2">
       <Button
         size="sm"
-        variant="destructive"
-        disabled={isPending}
-        onClick={() => {
-          startTransition(async () => {
-            try {
-              await cancelWorkflowRunAction(liveRun.id)
-            } catch {
-              toast.error("Couldn't stop the run.")
-            }
-          })
-        }}
+        variant={liveRun ? "destructive" : "default"}
+        disabled={pending || (!liveRun && Boolean(issue))}
+        aria-describedby={error || (!liveRun && issue) ? id : undefined}
+        onClick={runOrStop}
       >
-        <Square fill="currentColor" />
-        Stop
+        {liveRun ? <Square /> : <Play />}
+        {pending
+          ? liveRun
+            ? "Stopping…"
+            : "Starting…"
+          : liveRun
+            ? "Stop"
+            : "Run"}
       </Button>
-    )
-  }
-
-  return (
-    <Button
-      size="sm"
-      variant="secondary"
-      disabled={isPending}
-      onClick={() => {
-        const graph = { nodes: getNodes(), edges: getEdges() }
-        const problems = validateGraph(graph)
-        if (problems.length > 0) {
-          toast.error(problems[0])
-          return
-        }
-
-        startTransition(async () => {
-          try {
-            await runWorkflowAction({ id: workflowId, graph })
-          } catch (error) {
-            toast.error(
-              error instanceof Error ? error.message : "Couldn't start the run."
-            )
-          }
-        })
-      }}
-    >
-      <Play fill="primary" />
-      Run
-    </Button>
+      <div id={id} className="text-xs text-muted-foreground">
+        {error ? (
+          <p role="alert" className="text-destructive">
+            {error}
+          </p>
+        ) : (
+          !liveRun &&
+          issue && (
+            <>
+              {issue.message}{" "}
+              {premium ? (
+                <Link className="underline" href={BILLING_PATH}>
+                  View plans
+                </Link>
+              ) : (
+                affectedNodeId && (
+                  <button
+                    type="button"
+                    className="rounded-sm underline focus-visible:outline-2 focus-visible:outline-ring pointer-coarse:min-h-8"
+                    onClick={() => onIssue(affectedNodeId)}
+                  >
+                    Show step
+                  </button>
+                )
+              )}
+            </>
+          )
+        )}
+      </div>
+    </div>
   )
 }
 
-// ---------------------------------------------------------------------------
-// The sidebar itself — header on top, then the Toolbar / Editor tabs.
-// ---------------------------------------------------------------------------
-
-export function RightSidebar({ workflowId }: { workflowId: string }) {
-  const [tab, setTab] = useState("toolbar")
-
-  // TODO: read the currently selected node from React Flow.
-  const selected = useStore((s) => s.nodes.find((n) => n.selected)) as
-    StepNodeType | undefined
-
-  // TODO: auto-switch to the Editor tab when the selection changes.
-  const [prevSelectedId, setPrevSelectedId] = useState(selected?.id)
-  if (selected && selected.id !== prevSelectedId) {
-    setPrevSelectedId(selected.id)
-    setTab("editor")
-  }
-
+export function RightSidebar({
+  selected,
+  tab,
+  setTab,
+  hasPaidPlan,
+  showErrors,
+}: {
+  selected: StepNodeType | undefined
+  tab: EditorTab
+  setTab: (tab: EditorTab) => void
+  hasPaidPlan: boolean
+  showErrors: boolean
+}) {
   return (
-    <ResizablePanel
-      className="bg-background"
-      defaultSize="16rem"
-      minSize="14rem"
-      maxSize="36rem"
-      groupResizeBehavior="preserve-pixel-size"
+    <Tabs
+      aria-label="Workflow editor tools"
+      value={tab}
+      onValueChange={(value) => setTab(value === "settings" ? value : "add")}
+      className="size-full min-h-0 gap-0"
     >
-      <Tabs value={tab} onValueChange={setTab} className="size-full gap-0">
-        <div className="flex items-center justify-between border-b border-border p-2">
-          <ActionsMenu workflowId={workflowId} />
-          <RunButton workflowId={workflowId} />
-        </div>
-        <TabsList className="m-2 w-fit bg-background">
-          <TabsTrigger
-            value="toolbar"
-            className="flex-none rounded-sm data-active:bg-accent! data-active:text-accent-foreground! data-active:shadow-none! dark:data-active:border-transparent!"
-          >
-            Toolbar
-          </TabsTrigger>
-          <TabsTrigger
-            value="editor"
-            className="flex-none rounded-sm data-active:bg-accent! data-active:text-accent-foreground! data-active:shadow-none! dark:data-active:border-transparent!"
-          >
-            Editor
-          </TabsTrigger>
-        </TabsList>
-        <TabsContent value="toolbar" className="flex min-h-0 flex-col">
-          <Palette />
-        </TabsContent>
-        <TabsContent value="editor" className="flex min-h-0 flex-col">
-          <Inspector key={selected?.id} node={selected} />
-        </TabsContent>
-      </Tabs>
-    </ResizablePanel>
+      <TabsList className="m-2 max-w-[calc(100%-1rem)] shrink-0">
+        <TabsTrigger value="add">Add Steps</TabsTrigger>
+        <TabsTrigger value="settings" data-step-settings-tab>
+          Step Settings
+        </TabsTrigger>
+      </TabsList>
+      <TabsContent
+        value="add"
+        className="min-h-0 flex-1 overflow-y-auto overscroll-contain"
+      >
+        <StepPalette hasPaidPlan={hasPaidPlan} />
+      </TabsContent>
+      <TabsContent
+        value="settings"
+        className="min-h-0 flex-1 overflow-y-auto overscroll-contain"
+      >
+        <StepSettings
+          key={selected?.id}
+          node={selected}
+          showErrors={showErrors}
+        />
+      </TabsContent>
+    </Tabs>
   )
 }

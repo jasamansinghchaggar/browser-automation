@@ -8,16 +8,21 @@ import {
   SidebarFooter,
   SidebarHeader,
 } from "@/components/ui/sidebar"
-import { createWorkflowAction } from "@/features/workflows/actions"
 import { WorkflowNav } from "@/features/workflows/components/workflow-nav"
 import { listWorkflows } from "@/features/workflows/data"
 import { SidebarPlan } from "@/features/billing/components/sidebar-plan"
+import { getBillingOverview } from "@/lib/billing"
+import { getEntitlements } from "@/lib/access"
 
 export async function AppSidebar({
   ...props
 }: React.ComponentProps<typeof Sidebar>) {
   const { orgId } = await auth()
-  const workflows = orgId ? await listWorkflows(orgId) : []
+  const [workflows, billing, { isDeveloper, isLocal }] = await Promise.all([
+    orgId ? listWorkflows(orgId, 15) : [],
+    orgId ? getBillingOverview(orgId) : null,
+    getEntitlements(),
+  ])
 
   return (
     <Sidebar variant="inset" collapsible="icon" {...props}>
@@ -35,14 +40,18 @@ export async function AppSidebar({
           }}
         />
       </SidebarHeader>
-      <SidebarContent>
+      <SidebarContent className="min-h-24">
         <WorkflowNav
-          workflows={workflows}
-          onCreateWorkflow={createWorkflowAction}
+          workflows={workflows.map(({ id, name }) => ({ id, name }))}
         />
       </SidebarContent>
       <SidebarFooter>
-        <SidebarPlan />
+        <SidebarPlan
+          planName={billing?.currentPlan?.name ?? null}
+          accessLabel={
+            isDeveloper ? "Developer access" : isLocal ? "Local access" : null
+          }
+        />
       </SidebarFooter>
     </Sidebar>
   )

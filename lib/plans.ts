@@ -34,7 +34,7 @@ export type DeveloperCandidate =
 
 // A developer gets every feature regardless of the active organization's plan.
 // Set either `publicMetadata.developer = true` on the user in Clerk, or list
-// their email in DEVELOPER_EMAILS / NEXT_PUBLIC_DEVELOPER_EMAILS.
+// their email in DEVELOPER_EMAILS.
 export function isDeveloperProfile(
   user: DeveloperCandidate,
   allowedEmails: Set<string>
@@ -65,6 +65,7 @@ export type BillingPlanView = {
   description: string | null
   isDefault: boolean
   isRecurring: boolean
+  publiclyVisible: boolean
   monthlyLabel: string | null
   annualLabel: string | null
   features: string[]
@@ -78,6 +79,7 @@ export const FREE_PLAN: BillingPlanView = {
   description: "Build and run browser workflows with your team.",
   isDefault: true,
   isRecurring: true,
+  publiclyVisible: false,
   monthlyLabel: "$0",
   annualLabel: null,
   features: [
@@ -97,14 +99,14 @@ export const PRO_PLAN: BillingPlanView = {
   description: "For teams that run browser automation every day.",
   isDefault: false,
   isRecurring: true,
+  publiclyVisible: false,
   monthlyLabel: "$29",
   annualLabel: "$290",
   features: [
     "Everything in Free",
     "Agent node for autonomous tasks",
-    "Session replays of every run",
+    "Session replays for recorded runs",
     "Live view of running sessions",
-    "Priority support",
   ],
 }
 

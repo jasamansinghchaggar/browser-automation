@@ -1,26 +1,9 @@
 import "server-only"
 
-import { clerkClient } from "@clerk/nextjs/server"
+import { auth, clerkClient } from "@clerk/nextjs/server"
+import { cache } from "react"
 
-import type { BillingPlanView } from "@/lib/plans"
-
-export type BillingOverview = {
-  plans: BillingPlanView[]
-  currentPlanSlugs: string[]
-  subscriptionStatus: string | null
-  nextPaymentLabel: string | null
-  // False when the instance has billing disabled or the API is unreachable, so
-  // the page can show setup guidance instead of an empty grid.
-  billingAvailable: boolean
-}
-
-const EMPTY_OVERVIEW: BillingOverview = {
-  plans: [],
-  currentPlanSlugs: [],
-  subscriptionStatus: null,
-  nextPaymentLabel: null,
-  billingAvailable: false,
-}
+import { FREE_PLAN, type BillingPlanView } from "@/lib/plans"
 
 function moneyLabel(
   money: { amountFormatted: string; currencySymbol: string } | null | undefined
@@ -29,72 +12,73 @@ function moneyLabel(
   return `${money.currencySymbol}${money.amountFormatted}`
 }
 
-// Reads every organization plan configured in Clerk Billing plus the active
-// org's subscription. The page renders this list, so adding a plan in Clerk is
-// all it takes for another tier to appear here.
-export async function getBillingOverview(
-  orgId: string
-): Promise<BillingOverview> {
+export const getBillingOverview = cache(async (orgId: string) => {
   const client = await clerkClient()
+  const [catalog, subscription] = await Promise.allSettled([
+    client.billing.getPlanList({ payerType: "org", limit: 50 }),
+    client.billing.getOrganizationBillingSubscription(orgId),
+  ])
 
-  try {
-    const { data: plans } = await client.billing.getPlanList({
-      payerType: "org",
-      limit: 50,
+  if (catalog.status === "rejected") {
+    console.error("Failed to load Clerk billing plans", catalog.reason)
+  }
+  const plans = catalog.status === "fulfilled" ? catalog.value.data : []
+  const toView = (plan: (typeof plans)[number]): BillingPlanView => ({
+    id: plan.id,
+    slug: plan.slug,
+    name: plan.name,
+    description: plan.description,
+    isDefault: plan.isDefault,
+    isRecurring: plan.isRecurring,
+    publiclyVisible: plan.publiclyVisible,
+    monthlyLabel: moneyLabel(plan.fee),
+    annualLabel: moneyLabel(plan.annualFee),
+    features: plan.features.map((feature) => feature.name),
+  })
+
+  const planViews = [...plans]
+    .sort((a, b) => {
+      if (a.isDefault !== b.isDefault) return a.isDefault ? -1 : 1
+      return (a.fee?.amount ?? 0) - (b.fee?.amount ?? 0)
     })
+    .map(toView)
 
-    const planViews = plans
-      .map((plan) => ({
-        plan,
-        view: {
-          id: plan.id,
-          slug: plan.slug,
-          name: plan.name,
-          description: plan.description,
-          isDefault: plan.isDefault,
-          isRecurring: plan.isRecurring,
-          monthlyLabel: moneyLabel(plan.fee),
-          annualLabel: moneyLabel(plan.annualFee),
-          features: plan.features.map((feature) => feature.name),
-        } satisfies BillingPlanView,
-      }))
-      .sort((a, b) => {
-        // Free/default plan first, then cheapest paid plan.
-        if (a.plan.isDefault !== b.plan.isDefault) {
-          return a.plan.isDefault ? -1 : 1
-        }
-        return (a.plan.fee?.amount ?? 0) - (b.plan.fee?.amount ?? 0)
-      })
-      .map(({ view }) => view)
-
-    let currentPlanSlugs: string[] = []
-    let subscriptionStatus: string | null = null
-    let nextPaymentLabel: string | null = null
-
-    try {
-      const subscription =
-        await client.billing.getOrganizationBillingSubscription(orgId)
-
-      currentPlanSlugs = subscription.subscriptionItems
-        .map((item) => item.plan?.slug)
-        .filter((slug): slug is string => Boolean(slug))
-      subscriptionStatus = subscription.status
-      nextPaymentLabel = subscription.nextPayment
-        ? moneyLabel(subscription.nextPayment.amount)
-        : null
-    } catch {
-      // No subscription (free plan) or billing not enabled for this org.
-    }
-
+  const defaultPlan = planViews.find((plan) => plan.isDefault) ?? FREE_PLAN
+  if (subscription.status === "fulfilled") {
+    const currentItems = subscription.value.subscriptionItems.filter(
+      (item) =>
+        item.status === "active" ||
+        item.status === "past_due" ||
+        (item.status === "canceled" &&
+          item.periodEnd !== null &&
+          item.periodEnd > Date.now())
+    )
+    const current =
+      currentItems.find((item) => item.plan && !item.plan.isDefault) ??
+      currentItems.find((item) => item.plan)
     return {
       plans: planViews,
-      currentPlanSlugs,
-      subscriptionStatus,
-      nextPaymentLabel,
-      billingAvailable: planViews.length > 0,
+      currentPlan: current?.plan ? toView(current.plan) : defaultPlan,
+      subscriptionStatus: current?.status ?? null,
+      nextPaymentLabel: moneyLabel(subscription.value.nextPayment?.amount),
     }
-  } catch (error) {
-    console.error("Failed to load Clerk billing plans", error)
-    return EMPTY_OVERVIEW
   }
-}
+
+  const error: unknown = subscription.reason
+  const noSubscription =
+    error instanceof Error && "status" in error && error.status === 404
+  const { orgId: activeOrg, has } = await auth()
+  const planFromSession =
+    activeOrg === orgId
+      ? (planViews.find(
+          (plan) => !plan.isDefault && has({ plan: `org:${plan.slug}` })
+        ) ?? (has({ plan: `org:${defaultPlan.slug}` }) ? defaultPlan : null))
+      : null
+
+  return {
+    plans: planViews,
+    currentPlan: planFromSession ?? (noSubscription ? defaultPlan : null),
+    subscriptionStatus: null,
+    nextPaymentLabel: null,
+  }
+})

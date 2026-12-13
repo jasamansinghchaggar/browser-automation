@@ -1,5 +1,6 @@
 "use client"
 
+import { useState } from "react"
 import { CheckoutButton } from "@clerk/nextjs/experimental"
 import { Check } from "lucide-react"
 
@@ -13,189 +14,186 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card"
-import type { BillingPlanView } from "@/lib/plans"
-import { cn } from "@/lib/utils"
 import { ProBadge } from "@/components/pro-badge"
+import {
+  FREE_PLAN,
+  PRO_PLAN,
+  isPaidPlanSlug,
+  type BillingPlanView,
+} from "@/lib/plans"
+import { cn } from "@/lib/utils"
 
-// What each tier unlocks. Clerk plan features are shown when configured; these
-// are the fallback so a plan card still explains the product before the feature
-// catalog is filled in.
-const FREE_PERKS = [
-  "Visual workflow canvas",
-  "Real-time collaboration",
-  "Browser nodes (act, extract, observe)",
-  "Run history and step output",
-]
-
-const PAID_PERKS = [
-  "Everything in Free",
-  "Agent node for autonomous tasks",
-  "Session replays",
-  "Live session view",
-]
-
-function perksFor(plan: BillingPlanView) {
-  if (plan.features.length > 0) return plan.features
-  return plan.isDefault ? FREE_PERKS : PAID_PERKS
+function PricingCard({
+  title,
+  description,
+  price,
+  perks = [],
+  isCurrent,
+  showPro,
+  children,
+}: {
+  title: string
+  description: string
+  price: React.ReactNode
+  perks?: string[]
+  isCurrent?: boolean
+  showPro?: boolean
+  children: React.ReactNode
+}) {
+  return (
+    <Card
+      className={cn(
+        "md:row-span-5 md:grid md:grid-rows-subgrid",
+        isCurrent && "ring-primary"
+      )}
+    >
+      <CardHeader className="md:row-span-3 md:has-data-[slot=card-description]:grid-rows-subgrid">
+        <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+          <CardTitle>
+            <h2>{title}</h2>
+          </CardTitle>
+          {isCurrent && <Badge>Current Plan</Badge>}
+        </div>
+        <CardDescription>{description}</CardDescription>
+        <div>{price}</div>
+      </CardHeader>
+      <CardContent className="flex-1">
+        {perks.length > 0 && (
+          <ul className="flex flex-col gap-2">
+            {perks.map((perk) => (
+              <li key={perk} className="flex items-start gap-2">
+                <Check
+                  aria-hidden="true"
+                  className="mt-0.5 size-4 shrink-0 text-primary"
+                />
+                <span>{perk}</span>
+                {showPro && perk !== "Everything in Free" && (
+                  <ProBadge className="ml-auto shrink-0" />
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+      </CardContent>
+      <CardFooter className="items-end">{children}</CardFooter>
+    </Card>
+  )
 }
 
 export function PlanCard({
   plan,
   isCurrent,
-  isDeveloper,
-  checkoutAvailable = true,
 }: {
   plan: BillingPlanView
   isCurrent: boolean
-  isDeveloper: boolean
-  // False for catalog-only plans (no matching Clerk plan yet): the price and
-  // features render, but checkout stays disabled until billing is configured.
-  checkoutAvailable?: boolean
 }) {
-  const isPaid = !plan.isDefault
-  const perks = perksFor(plan)
+  const [period, setPeriod] = useState<"month" | "annual">("month")
+  const supportsAnnual = plan.isRecurring && Boolean(plan.annualLabel)
+  const supportsMonthly = Boolean(plan.monthlyLabel)
+  const checkoutPeriod =
+    supportsMonthly && (!supportsAnnual || period === "month")
+      ? "month"
+      : "annual"
+  const checkoutAvailable =
+    plan.publiclyVisible && (supportsMonthly || supportsAnnual)
+  const showPro = isPaidPlanSlug(plan.slug)
+  const fallback = plan.isDefault ? FREE_PLAN : PRO_PLAN
+  const perks =
+    plan.features.length > 0
+      ? plan.features
+      : plan.isDefault || showPro
+        ? fallback.features
+        : []
 
   return (
-    <Card
-      className={cn(
-        "relative flex flex-col",
-        isPaid && "border-primary/40 shadow-sm",
-        isCurrent && "ring-2 ring-primary/50"
-      )}
-    >
-      <CardHeader>
-        <div className="flex items-center justify-between gap-2">
-          <CardTitle className="flex items-center gap-2 text-base">
-            {plan.name}
-            {isPaid && <ProBadge />}
-          </CardTitle>
-          {isCurrent ? (
-            <Badge>Current</Badge>
-          ) : isDeveloper ? (
-            <Badge variant="secondary">Developer</Badge>
-          ) : plan.isDefault ? (
-            <Badge variant="outline">Free</Badge>
-          ) : null}
-        </div>
-        <CardDescription>
-          {plan.description ??
-            (plan.isDefault
-              ? "Build and run browser workflows with your team."
-              : "Unlock the browser features that need more compute.")}
-        </CardDescription>
-        <div className="flex items-baseline gap-1 pt-2">
-          <span className="text-2xl font-semibold tracking-tight">
-            {plan.monthlyLabel ?? "Custom"}
-          </span>
-          {plan.monthlyLabel && (
-            <span className="text-xs text-muted-foreground">/ month</span>
-          )}
-        </div>
-        {plan.annualLabel && plan.annualLabel !== plan.monthlyLabel && (
-          <p className="text-xs text-muted-foreground">
-            or {plan.annualLabel} / year
+    <PricingCard
+      title={plan.name}
+      description={
+        plan.description ??
+        (plan.isDefault || showPro ? (fallback.description ?? "") : "")
+      }
+      price={
+        <>
+          <p className="text-2xl font-semibold">
+            {plan.monthlyLabel ?? plan.annualLabel ?? "Custom"}
+            {plan.isRecurring && (supportsMonthly || supportsAnnual) && (
+              <span className="ml-1 text-xs font-normal text-muted-foreground">
+                / {supportsMonthly ? "month" : "year"}
+              </span>
+            )}
           </p>
-        )}
-      </CardHeader>
-
-      <CardContent className="flex-1">
-        <ul className="flex flex-col gap-2 text-sm">
-          {perks.map((perk) => (
-            <li key={perk} className="flex items-start gap-2">
-              <Check className="mt-0.5 size-4 shrink-0 text-primary" />
-              <span>{perk}</span>
-            </li>
-          ))}
-        </ul>
-      </CardContent>
-
-      <CardFooter>
-        {isCurrent ? (
-          <Button variant="outline" className="w-full" disabled>
-            Current plan
-          </Button>
-        ) : plan.isDefault ? (
-          <Button variant="outline" className="w-full" disabled>
-            Included
-          </Button>
-        ) : checkoutAvailable ? (
+          {supportsMonthly && supportsAnnual && (
+            <p className="text-xs text-muted-foreground">
+              or {plan.annualLabel} / year
+            </p>
+          )}
+        </>
+      }
+      perks={perks}
+      showPro={showPro}
+      isCurrent={isCurrent}
+    >
+      {isCurrent || plan.isDefault ? (
+        <p className="text-sm text-muted-foreground">
+          {plan.isDefault
+            ? "Included with your workspace"
+            : "Manage in Organization subscription above."}
+        </p>
+      ) : checkoutAvailable ? (
+        <div className="flex w-full flex-col gap-2">
+          {supportsMonthly && supportsAnnual && (
+            <label className="flex flex-col gap-1 text-sm">
+              Billing period
+              <select
+                className="min-h-10 rounded-md border bg-background px-2 focus-visible:outline-2 focus-visible:outline-ring"
+                value={period}
+                onChange={(event) =>
+                  setPeriod(
+                    event.target.value === "annual" ? "annual" : "month"
+                  )
+                }
+              >
+                <option value="month">Monthly ({plan.monthlyLabel})</option>
+                <option value="annual">Annual ({plan.annualLabel})</option>
+              </select>
+            </label>
+          )}
           <CheckoutButton
             planId={plan.id}
-            planPeriod="month"
+            planPeriod={checkoutPeriod}
             for="organization"
             newSubscriptionRedirectUrl="/billing"
           >
-            <Button className="w-full">
-              {isDeveloper ? "Preview checkout" : "Choose plan"}
-            </Button>
+            <Button className="w-full">Choose {plan.name}</Button>
           </CheckoutButton>
-        ) : (
-          <div className="flex w-full flex-col gap-1.5">
-            <Button className="w-full" disabled>
-              Checkout unavailable
-            </Button>
-            <p className="text-center text-xs text-muted-foreground">
-              {isDeveloper
-                ? "Create this plan in Clerk Billing to enable checkout."
-                : "This plan isn't available for checkout yet."}
-            </p>
-          </div>
-        )}
-      </CardFooter>
-    </Card>
+        </div>
+      ) : (
+        <p className="text-sm text-muted-foreground">
+          Online checkout for {plan.name} is unavailable right now.
+        </p>
+      )}
+    </PricingCard>
   )
 }
 
-// A sales-led tier. It isn't a Clerk plan (no checkout), but showing it keeps the
-// pricing page honest about the top of the range and gives larger teams a path
-// that doesn't require setting up a self-serve plan. Update this address to your
-// own sales inbox.
-const ENTERPRISE_EMAIL = "sales@example.com"
-
-const ENTERPRISE_PERKS = [
-  "Everything in the paid plan",
-  "SSO / SAML and SCIM provisioning",
-  "Dedicated Browserbase capacity",
-  "Priority support and onboarding",
-]
-
-export function EnterpriseCard() {
+export function EnterpriseCard({ contact }: { contact: string | null }) {
   return (
-    <Card className="relative flex flex-col border-dashed">
-      <CardHeader>
-        <div className="flex items-center justify-between gap-2">
-          <CardTitle className="text-base">Enterprise</CardTitle>
-          <Badge variant="outline">Custom</Badge>
-        </div>
-        <CardDescription>
-          For teams running high-volume automation with security and support
-          requirements.
-        </CardDescription>
-        <div className="flex items-baseline gap-1 pt-2">
-          <span className="text-2xl font-semibold tracking-tight">
-            Let&apos;s talk
-          </span>
-        </div>
-      </CardHeader>
-
-      <CardContent className="flex-1">
-        <ul className="flex flex-col gap-2 text-sm">
-          {ENTERPRISE_PERKS.map((perk) => (
-            <li key={perk} className="flex items-start gap-2">
-              <Check className="mt-0.5 size-4 shrink-0 text-primary" />
-              <span>{perk}</span>
-            </li>
-          ))}
-        </ul>
-      </CardContent>
-
-      <CardFooter>
+    <PricingCard
+      title="Enterprise"
+      description="Ask us about your team’s workflow requirements."
+      price={<p className="text-2xl font-semibold">Custom</p>}
+    >
+      {contact ? (
         <Button variant="outline" className="w-full" asChild>
-          <a href={`mailto:${ENTERPRISE_EMAIL}?subject=Enterprise%20plan`}>
+          <a href={`mailto:${contact}?subject=Enterprise%20plan`}>
             Contact sales
           </a>
         </Button>
-      </CardFooter>
-    </Card>
+      ) : (
+        <p className="text-sm text-muted-foreground">
+          Enterprise inquiries are currently unavailable.
+        </p>
+      )}
+    </PricingCard>
   )
 }

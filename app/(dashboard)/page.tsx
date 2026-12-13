@@ -1,13 +1,13 @@
 import Link from "next/link"
 import { auth } from "@clerk/nextjs/server"
 import { formatDistanceToNow } from "date-fns"
-import { ArrowRight, WorkflowIcon } from "lucide-react"
+import { WorkflowIcon } from "lucide-react"
+import { redirect } from "next/navigation"
 
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
   Card,
-  CardContent,
   CardDescription,
   CardHeader,
   CardTitle,
@@ -23,9 +23,23 @@ import {
 import { NewWorkflowButton } from "@/features/workflows/components/new-workflow-button"
 import { listWorkflows } from "@/features/workflows/data"
 
-export default async function Page() {
+export const metadata = { title: "Workflows" }
+
+const PAGE_SIZE = 12
+
+export default async function Page({ searchParams }: PageProps<"/">) {
   const { orgId } = await auth()
-  const workflows = orgId ? await listWorkflows(orgId) : []
+  const { page: pageParam } = await searchParams
+  const requested = typeof pageParam === "string" ? Number(pageParam) : 1
+  const page =
+    Number.isInteger(requested) && requested > 0 && requested <= 1000000
+      ? requested
+      : 1
+  const results = orgId
+    ? await listWorkflows(orgId, PAGE_SIZE + 1, (page - 1) * PAGE_SIZE)
+    : []
+  if (page > 1 && results.length === 0) redirect("/")
+  const workflows = results.slice(0, PAGE_SIZE)
 
   return (
     <div className="h-full overflow-y-auto">
@@ -34,10 +48,10 @@ export default async function Page() {
           <div className="flex flex-col gap-1">
             <h1 className="text-2xl font-semibold tracking-tight">Workflows</h1>
             <p className="text-sm text-muted-foreground">
-              Browser runbooks your team can build together, run, and replay.
+              Build and run browser workflows with your team.
             </p>
           </div>
-          <NewWorkflowButton />
+          {workflows.length > 0 && <NewWorkflowButton />}
         </div>
 
         {workflows.length === 0 ? (
@@ -46,10 +60,13 @@ export default async function Page() {
               <EmptyMedia variant="icon">
                 <WorkflowIcon />
               </EmptyMedia>
-              <EmptyTitle>No workflows yet</EmptyTitle>
+              <EmptyTitle>
+                <h2>No workflows yet</h2>
+              </EmptyTitle>
               <EmptyDescription>
-                Create your first workflow, add browser nodes, and run it to see
-                every step and a full session replay.
+                Create a workflow, add an action, connect it to Start, then
+                select Run. You can inspect every step in run history. Session
+                replay is available on Pro.
               </EmptyDescription>
             </EmptyHeader>
             <EmptyContent>
@@ -59,7 +76,10 @@ export default async function Page() {
         ) : (
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {workflows.map((workflow) => {
-              const nodeCount = workflow.graph?.nodes.length ?? 0
+              const stepCount =
+                workflow.graph?.nodes.filter(
+                  (node) => node.data.kind === "action"
+                ).length ?? 0
 
               return (
                 <Card
@@ -72,7 +92,9 @@ export default async function Page() {
                         <WorkflowIcon className="size-4" />
                       </span>
                       <Badge variant="outline">
-                        {workflow.graph ? `${nodeCount} nodes` : "Draft"}
+                        {workflow.graph
+                          ? `${stepCount} ${stepCount === 1 ? "step" : "steps"}`
+                          : "Not run yet"}
                       </Badge>
                     </div>
                     <CardTitle className="truncate text-base">
@@ -90,21 +112,30 @@ export default async function Page() {
                       })}
                     </CardDescription>
                   </CardHeader>
-                  <CardContent className="flex items-center justify-between gap-2 pt-0">
-                    <span className="text-xs text-muted-foreground">
-                      Open the canvas to run it
-                    </span>
-                    <Button variant="ghost" size="sm" asChild>
-                      <Link href={`/workflows/${workflow.id}`}>
-                        Open
-                        <ArrowRight />
-                      </Link>
-                    </Button>
-                  </CardContent>
                 </Card>
               )
             })}
           </div>
+        )}
+        {(page > 1 || results.length > PAGE_SIZE) && (
+          <nav
+            aria-label="Workflow pages"
+            className="flex flex-wrap items-center gap-3"
+          >
+            {page > 1 && (
+              <Button variant="outline" asChild>
+                <Link href={page === 2 ? "/" : `/?page=${page - 1}`}>
+                  Previous
+                </Link>
+              </Button>
+            )}
+            <span className="text-sm text-muted-foreground">Page {page}</span>
+            {results.length > PAGE_SIZE && (
+              <Button variant="outline" asChild>
+                <Link href={`/?page=${page + 1}`}>Next</Link>
+              </Button>
+            )}
+          </nav>
         )}
       </div>
     </div>
