@@ -103,9 +103,9 @@ The workspace sidebar and Billing page display the organization’s subscription
 
 The Next.js application and Trigger.dev worker are deployed separately.
 
-1. Set production variables on your web host, such as Railway. Use live Clerk keys, a production Trigger.dev key, a dedicated production database, and production credentials for Liveblocks, Browserbase, and Resend. Use `npm run build` and `npm start` on the host.
+1. Import the GitHub repository into Vercel, select the **Next.js** preset and **Node.js 24.x**, and set `main` as the production branch. Add the Clerk, database, Trigger.dev, Liveblocks, and Browserbase settings from `.env.prod` to Vercel’s **Production** environment. Select the deployment domain in Clerk’s production instance and use the keys issued by that instance.
 2. Apply the committed Drizzle migrations against the production database. On a host with production variables already set, use `npm run db:migrate`. From a checkout with both environments configured, use `npm run env:prod -- db:migrate`.
-3. Set the worker’s database, Browserbase, and Resend variables in the matching Trigger.dev environment. Deploy the worker with `npx trigger.dev@4.9.7 deploy`.
+3. Set `DATABASE_URL`, `BROWSERBASE_API_KEY`, `RESEND_API_KEY`, and `RESEND_FROM_EMAIL` in Trigger.dev’s **Production** environment. Deploy the worker with `npx trigger.dev@4.9.7 deploy --prod --env-file .env.prod`. Run this separately from the Vercel build.
 4. Confirm that the web application’s `TRIGGER_SECRET_KEY` targets the same Trigger.dev project and environment. Add the production origin to Clerk and any provider allowlists used by your deployment.
 
 ### Running With Production Credentials Locally
