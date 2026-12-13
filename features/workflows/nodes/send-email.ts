@@ -4,17 +4,22 @@ export async function sendEmail({
   to,
   subject,
   body,
+  idempotencyKey,
 }: {
   to: string
   subject: string
   body: string
+  idempotencyKey: string
 }) {
-  const { data, error } = await resend.emails.send({
-    from: process.env.RESEND_FROM_EMAIL?.trim() || "onboarding@resend.dev",
-    to,
-    subject,
-    html: body,
-  })
+  const { data, error } = await resend.emails.send(
+    {
+      from: process.env.RESEND_FROM_EMAIL?.trim() || "onboarding@resend.dev",
+      to,
+      subject,
+      html: body,
+    },
+    { idempotencyKey }
+  )
 
   // The Resend SDK returns { data, error } and does not throw on API errors.
   // Throw so the run marks this step failed instead of looking successful.

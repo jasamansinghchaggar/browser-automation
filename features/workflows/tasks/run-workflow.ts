@@ -1,3 +1,4 @@
+import { setTimeout as delay } from "node:timers/promises"
 import toposort from "toposort"
 import { logger, metadata, task } from "@trigger.dev/sdk"
 import type { DeserializedJson } from "@trigger.dev/core"
@@ -39,15 +40,20 @@ export type RunStep = {
 // status/output to run metadata and the finished run is written to the database.
 export const runWorkflowTask = task({
   id: "run-workflow",
+  // Restarting the task would repeat actions that already succeeded.
+  retry: { maxAttempts: 1 },
   run: async (
     { workflowId, orgId }: { workflowId: string; orgId: string },
-    { ctx }
+    { ctx, signal }
   ) => {
     const runId = ctx.run.id
     const workflow = await getWorkflow(orgId, workflowId)
     if (!workflow?.graph) throw new Error(`Workflow ${workflowId} has no graph`)
 
     const { nodes, edges } = workflow.graph
+    const retryFailedActions =
+      nodes.find((node) => node.data.type === "start")?.data.retryFailedActions ===
+      true
     const byId = new Map(nodes.map((n) => [n.id, n]))
 
     // Run only connected nodes — anything touching an edge. Orphans dropped on
@@ -83,7 +89,7 @@ export const runWorkflowTask = task({
       metadata.set("steps", steps as unknown as DeserializedJson[])
 
     // Persist the run immediately so it shows up in history even if the process
-    // dies mid-run. A retry upserts this same Trigger run id.
+    // dies mid-run.
     await startWorkflowRun({ id: runId, orgId, workflowId })
     publishSteps()
 
@@ -98,7 +104,7 @@ export const runWorkflowTask = task({
     let browserbaseSessionId: string | undefined
     const getStagehand = async () => {
       if (stagehand) return stagehand
-      stagehand = new Stagehand({
+      const browser = new Stagehand({
         env: "BROWSERBASE",
         apiKey: process.env.BROWSERBASE_API_KEY!,
         model: "google/gemini-2.5-flash",
@@ -107,7 +113,13 @@ export const runWorkflowTask = task({
         // the option exists for exactly these minimal/bundled environments.
         disablePino: true,
       })
-      await stagehand.init()
+      try {
+        await browser.init()
+      } catch (error) {
+        await browser.close().catch(() => undefined)
+        throw error
+      }
+      stagehand = browser
       browserbaseSessionId = stagehand.browserbaseSessionID
       // Publish + persist the id the moment it exists: the console uses it to
       // open a live view while the run is still executing, and the debug route
@@ -159,10 +171,48 @@ export const runWorkflowTask = task({
       // both the success and failure paths.
       const startedAt = Date.now()
       try {
-        const output = await executor({ values, getStagehand })
-        outputs[id] = output
-        step.output = output
+        let retryDelayMs = 1000
+        while (true) {
+          signal.throwIfAborted()
+          try {
+            const output = await executor({
+              values,
+              getStagehand,
+              runId,
+              nodeId: id,
+            })
+            signal.throwIfAborted()
+            if (
+              output &&
+              typeof output === "object" &&
+              (("success" in output && output.success === false) ||
+                ("completed" in output && output.completed === false))
+            ) {
+              const message =
+                "message" in output && typeof output.message === "string"
+                  ? output.message
+                  : ""
+              throw new Error(message || `${step.title} did not complete.`)
+            }
+            outputs[id] = output
+            step.output = output
+            break
+          } catch (error) {
+            if (!retryFailedActions || signal.aborted) throw error
+            logger.warn(`Retrying step: ${step.title}`, {
+              nodeId: id,
+              retryDelayMs,
+              error: error instanceof Error ? error.message : String(error),
+            })
+            await delay(retryDelayMs, undefined, { signal })
+            retryDelayMs = Math.min(retryDelayMs * 2, 30_000)
+          }
+        }
       } catch (error) {
+        if (signal.aborted) {
+          await stagehand?.close().catch(() => undefined)
+          throw error
+        }
         // Flush the "failed" state before the throw unwinds the run: a thrown run
         // returns no output, so this flushed metadata is the only way the canvas
         // ever learns which node failed — and the only place its error survives.
@@ -171,7 +221,12 @@ export const runWorkflowTask = task({
         step.error = error instanceof Error ? error.message : String(error)
         publishSteps()
         await metadata.flush()
-        await stagehand?.close()
+        await stagehand?.close().catch((closeError) => {
+          logger.warn("Failed to close browser session", {
+            runId,
+            error: String(closeError),
+          })
+        })
 
         // Persist the failure, but never mask the original error if the write
         // itself fails.

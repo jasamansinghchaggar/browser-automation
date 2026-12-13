@@ -240,6 +240,7 @@ export type StepNodeData = {
   kind: StepNodeKind
   title: string
   values: Record<string, string>
+  retryFailedActions?: boolean
 }
 
 export type StepNodeType = Node<StepNodeData, "step">

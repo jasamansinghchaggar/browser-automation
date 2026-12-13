@@ -15,6 +15,8 @@ import { sendEmail } from "./send-email"
 export type NodeContext = {
   values: Record<string, string>
   getStagehand: () => Promise<Stagehand>
+  runId: string
+  nodeId: string
 }
 
 export type NodeExecutor = (ctx: NodeContext) => Promise<unknown>
@@ -43,6 +45,11 @@ export const nodeExecutors: Partial<Record<NodeType, NodeExecutor>> = {
     }),
   agent: async ({ values, getStagehand }) =>
     agent({ stagehand: await getStagehand(), instruction: values.instruction }),
-  "send-email": async ({ values }) =>
-    sendEmail({ to: values.to, subject: values.subject, body: values.body }),
+  "send-email": async ({ values, runId, nodeId }) =>
+    sendEmail({
+      to: values.to,
+      subject: values.subject,
+      body: values.body,
+      idempotencyKey: `workflow-email/${runId}/${nodeId}`,
+    }),
 } satisfies Record<ActionNodeType, NodeExecutor>

@@ -22,6 +22,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
 import { Button } from "@/components/ui/button"
+import { Checkbox } from "@/components/ui/checkbox"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -30,6 +31,7 @@ import {
 } from "@/components/ui/dropdown-menu"
 import {
   Field,
+  FieldContent,
   FieldDescription,
   FieldError,
   FieldGroup,
@@ -101,12 +103,33 @@ export function StepSettings({
         <NodeIcon type={type} />
         {title}
       </h3>
-      {definition.fields.length === 0 && (
+      {type !== "start" && definition.fields.length === 0 && (
         <p className="text-sm text-muted-foreground">
           This step has no settings.
         </p>
       )}
       <FieldGroup className="gap-4">
+        {type === "start" && (
+          <Field orientation="horizontal">
+            <Checkbox
+              id={`${id}-retry`}
+              aria-describedby={`${id}-retry-description`}
+              checked={node.data.retryFailedActions === true}
+              onCheckedChange={(checked) =>
+                updateNodeData(node.id, { retryFailedActions: checked === true })
+              }
+            />
+            <FieldContent>
+              <FieldLabel htmlFor={`${id}-retry`}>
+                Retry failed actions
+              </FieldLabel>
+              <FieldDescription id={`${id}-retry-description`}>
+                Retry the failed action until it succeeds, you stop the run, or
+                the run times out. Leave unchecked to stop at the first failure.
+              </FieldDescription>
+            </FieldContent>
+          </Field>
+        )}
         {definition.fields.map((field) => {
           const fieldId = `${id}-${field.key}`
           const value = values[field.key] ?? ""
