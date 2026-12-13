@@ -1,12 +1,15 @@
 "use client"
 
+import { useState } from "react"
 import prettyMilliseconds from "pretty-ms"
-import { Lock, MonitorPlay } from "lucide-react"
+import { Lock, MonitorPlay, Radio } from "lucide-react"
+import { toast } from "sonner"
 
 import { cn } from "@/lib/utils"
 
+import { ProBadge } from "@/components/pro-badge"
 import { NodeIcon } from "@/features/workflows/components/node-icon"
-import { useProPlan } from "@/features/workflows/hooks/use-pro-plan"
+import { useEntitlements } from "@/features/workflows/hooks/use-entitlements"
 import {
   useConsoleRuns,
   type ConsoleRun,
@@ -54,7 +57,9 @@ function StepRow({
   return (
     <button
       type="button"
-      onClick={() => onSelect({ kind: "step", runId: run.id, nodeId: step.nodeId })}
+      onClick={() =>
+        onSelect({ kind: "step", runId: run.id, nodeId: step.nodeId })
+      }
       className={cn(
         "flex w-full items-center gap-2 rounded-md px-2 py-1 text-left text-xs hover:bg-accent",
         isSelected && "bg-accent",
@@ -62,11 +67,13 @@ function StepRow({
       )}
     >
       <NodeIcon type={step.type} running={isRunning} />
-      <span className={cn("truncate font-medium", isFailed && "text-destructive")}>
+      <span
+        className={cn("truncate font-medium", isFailed && "text-destructive")}
+      >
         {step.title}
       </span>
       {step.durationMs != null && (
-        <span className="ml-auto shrink-0 tabular-nums text-muted-foreground">
+        <span className="ml-auto shrink-0 text-muted-foreground tabular-nums">
           {prettyMilliseconds(step.durationMs)}
         </span>
       )}
@@ -85,9 +92,9 @@ function ReplayRow({
   isSelected: boolean
   onSelect: (selection: ReplaySelection) => void
 }) {
-  // Watching a recording is a Pro feature. Wait for `isLoaded` so a Pro org
+  // Watching a recording is a paid feature. Wait for `isLoaded` so a subscriber
   // never flashes a locked state on mount.
-  const { isLoaded, isPro, goToUpgrade } = useProPlan()
+  const { isLoaded, isPro, goToUpgrade } = useEntitlements()
   const isLocked = isLoaded && !isPro
 
   return (
@@ -97,7 +104,7 @@ function ReplayRow({
       onClick={() =>
         isLocked ? goToUpgrade() : onSelect({ kind: "replay", runId: run.id })
       }
-      title={isLocked ? "Upgrade to Pro to watch replays" : undefined}
+      title={isLocked ? "Upgrade to watch replays" : undefined}
       className={cn(
         "flex w-full items-center gap-2 rounded-md px-2 py-1 text-left text-xs hover:bg-accent",
         isSelected && "bg-accent"
@@ -107,6 +114,70 @@ function ReplayRow({
         <MonitorPlay className="size-3.5" />
       </span>
       <span className="truncate font-medium">Replay</span>
+      <ProBadge />
+      {isLocked && (
+        <Lock className="ml-auto size-3.5 shrink-0 text-muted-foreground" />
+      )}
+    </button>
+  )
+}
+
+// Opens the Browserbase live view for a session that is still running. The debug
+// URLs are minted server-side; we only fetch and open one on demand.
+function LiveSessionRow({ sessionId }: { sessionId: string }) {
+  const { isLoaded, isPro, goToUpgrade } = useEntitlements()
+  const [isOpening, setIsOpening] = useState(false)
+  const isLocked = isLoaded && !isPro
+
+  const openLiveView = async () => {
+    if (isLocked) {
+      goToUpgrade()
+      return
+    }
+
+    setIsOpening(true)
+    try {
+      const response = await fetch(`/api/sessions/${sessionId}/debug`)
+      if (response.status === 409) {
+        toast.error("This session just finished.")
+        return
+      }
+      if (!response.ok) {
+        toast.error("Couldn't open the live session.")
+        return
+      }
+
+      const { debuggerFullscreenUrl } = (await response.json()) as {
+        debuggerFullscreenUrl?: string
+      }
+      if (!debuggerFullscreenUrl) {
+        toast.error("Live view is unavailable for this session.")
+        return
+      }
+
+      window.open(debuggerFullscreenUrl, "_blank", "noopener,noreferrer")
+    } catch {
+      toast.error("Couldn't open the live session.")
+    } finally {
+      setIsOpening(false)
+    }
+  }
+
+  return (
+    <button
+      type="button"
+      onClick={openLiveView}
+      disabled={isOpening}
+      title={isLocked ? "Upgrade to watch runs live" : undefined}
+      className="flex w-full items-center gap-2 rounded-md px-2 py-1 text-left text-xs hover:bg-accent disabled:opacity-60"
+    >
+      <span className="flex size-6 shrink-0 items-center justify-center rounded-md bg-emerald-500/15 text-emerald-500">
+        <Radio className="size-3.5" />
+      </span>
+      <span className="truncate font-medium">
+        {isOpening ? "Opening live view…" : "Watch live"}
+      </span>
+      <ProBadge />
       {isLocked && (
         <Lock className="ml-auto size-3.5 shrink-0 text-muted-foreground" />
       )}
@@ -155,6 +226,11 @@ export function LogsPanel({
               onSelect={onSelect}
             />
           ))}
+          {/* While a run is executing its Browserbase session is live, so offer a
+              live view instead of a recording. */}
+          {run.isLive && run.liveSessionId && (
+            <LiveSessionRow sessionId={run.liveSessionId} />
+          )}
           {/* A recording only exists once the run has finished — its session id
               is present and it's no longer live. */}
           {run.browserbaseSessionId && !run.isLive && (

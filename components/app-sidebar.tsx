@@ -1,5 +1,5 @@
 import * as React from "react"
-import { OrganizationSwitcher, UserButton } from "@clerk/nextjs"
+import { OrganizationSwitcher } from "@clerk/nextjs"
 import { auth } from "@clerk/nextjs/server"
 
 import {
@@ -7,11 +7,11 @@ import {
   SidebarContent,
   SidebarFooter,
   SidebarHeader,
-  SidebarTrigger,
 } from "@/components/ui/sidebar"
 import { createWorkflowAction } from "@/features/workflows/actions"
 import { WorkflowNav } from "@/features/workflows/components/workflow-nav"
 import { listWorkflows } from "@/features/workflows/data"
+import { SidebarPlan } from "@/features/billing/components/sidebar-plan"
 
 export async function AppSidebar({
   ...props
@@ -21,7 +21,7 @@ export async function AppSidebar({
 
   return (
     <Sidebar variant="inset" collapsible="icon" {...props}>
-      <SidebarHeader className="flex-row items-center justify-between gap-2 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:gap-0">
+      <SidebarHeader className="flex-row items-center group-data-[collapsible=icon]:justify-center">
         <OrganizationSwitcher
           afterCreateOrganizationUrl="/"
           afterSelectOrganizationUrl="/"
@@ -34,7 +34,6 @@ export async function AppSidebar({
             },
           }}
         />
-        <SidebarTrigger />
       </SidebarHeader>
       <SidebarContent>
         <WorkflowNav
@@ -42,17 +41,8 @@ export async function AppSidebar({
           onCreateWorkflow={createWorkflowAction}
         />
       </SidebarContent>
-      <SidebarFooter className="group-data-[collapsible=icon]:items-center">
-        <UserButton
-          appearance={{
-            elements: {
-              rootBox: "w-full",
-              userButtonTrigger:
-                "w-full justify-start group-data-[collapsible=icon]:justify-center",
-              userButtonOuterIdentifier: "group-data-[collapsible=icon]:hidden",
-            },
-          }}
-        />
+      <SidebarFooter>
+        <SidebarPlan />
       </SidebarFooter>
     </Sidebar>
   )

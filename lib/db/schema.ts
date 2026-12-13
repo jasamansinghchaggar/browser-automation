@@ -1,7 +1,15 @@
 import type { Edge } from "@xyflow/react"
-import { jsonb, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core"
+import {
+  index,
+  jsonb,
+  pgTable,
+  text,
+  timestamp,
+  uuid,
+} from "drizzle-orm/pg-core"
 
 import type { StepNodeType } from "@/features/workflows/nodes/node-registry"
+import type { RunStep } from "@/features/workflows/tasks/run-workflow"
 
 // Canonical, server-readable snapshot of the flow. Mirrors React Flow's own
 // shape 1:1 so a future executor can read it without remapping. Persisted by the
@@ -18,3 +26,39 @@ export const workflows = pgTable("workflows", {
 })
 
 export type Workflow = typeof workflows.$inferSelect
+
+export type WorkflowRunStatus =
+  "executing" | "completed" | "failed" | "cancelled"
+
+// One row per Trigger.dev run, written by the run task as it progresses. This is
+// the durable history the console reads after a run scrolls out of Trigger's
+// realtime window — it carries the same step list the live run publishes.
+export const workflowRuns = pgTable(
+  "workflow_runs",
+  {
+    // The Trigger.dev run id. Not generated locally so the task can upsert by it.
+    id: text("id").primaryKey(),
+    orgId: text("org_id").notNull(),
+    workflowId: uuid("workflow_id")
+      .notNull()
+      .references(() => workflows.id, { onDelete: "cascade" }),
+    status: text("status").$type<WorkflowRunStatus>().notNull(),
+    steps: jsonb("steps").$type<RunStep[]>(),
+    browserbaseSessionId: text("browserbase_session_id"),
+    error: text("error"),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    finishedAt: timestamp("finished_at"),
+  },
+  (table) => [
+    index("workflow_runs_workflow_created_idx").on(
+      table.workflowId,
+      table.createdAt
+    ),
+    index("workflow_runs_org_session_idx").on(
+      table.orgId,
+      table.browserbaseSessionId
+    ),
+  ]
+)
+
+export type WorkflowRun = typeof workflowRuns.$inferSelect

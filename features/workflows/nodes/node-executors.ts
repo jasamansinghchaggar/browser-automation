@@ -6,6 +6,7 @@ import type {
 } from "@/features/workflows/nodes/node-registry"
 import { act } from "./act"
 import { agent } from "./agent"
+import { assertValue } from "./assert"
 import { extract } from "./extract"
 import { observe } from "./observe"
 import { openUrl } from "./open-url"
@@ -24,9 +25,22 @@ export const nodeExecutors: Partial<Record<NodeType, NodeExecutor>> = {
   act: async ({ values, getStagehand }) =>
     act({ stagehand: await getStagehand(), instruction: values.instruction }),
   extract: async ({ values, getStagehand }) =>
-    extract({ stagehand: await getStagehand(), instruction: values.instruction }),
+    extract({
+      stagehand: await getStagehand(),
+      instruction: values.instruction,
+      fields: values.fields,
+    }),
   observe: async ({ values, getStagehand }) =>
-    observe({ stagehand: await getStagehand(), instruction: values.instruction }),
+    observe({
+      stagehand: await getStagehand(),
+      instruction: values.instruction,
+    }),
+  assert: async ({ values }) =>
+    assertValue({
+      value: values.value,
+      operator: values.operator,
+      expected: values.expected,
+    }),
   agent: async ({ values, getStagehand }) =>
     agent({ stagehand: await getStagehand(), instruction: values.instruction }),
   "send-email": async ({ values }) =>

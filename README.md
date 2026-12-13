@@ -26,7 +26,6 @@
   <a href="https://cwa.run/liveblocks"><img src="https://img.shields.io/badge/Liveblocks-111111?style=for-the-badge" alt="Liveblocks" /></a>&nbsp;
   <a href="https://cwa.run/neon"><img src="https://img.shields.io/badge/Neon-00E599?style=for-the-badge&logo=neon&logoColor=black" alt="Neon" /></a>&nbsp;
   <a href="https://cwa.run/clerk"><img src="https://img.shields.io/badge/Clerk-6C47FF?style=for-the-badge&logo=clerk&logoColor=white" alt="Clerk" /></a>&nbsp;
-  <a href="https://cwa.run/sentry"><img src="https://img.shields.io/badge/Sentry-362D59?style=for-the-badge&logo=sentry&logoColor=white" alt="Sentry" /></a>&nbsp;
   <a href="https://cwa.run/railway"><img src="https://img.shields.io/badge/Railway-0B0D0E?style=for-the-badge&logo=railway&logoColor=white" alt="Railway" /></a>
 </p>
 
@@ -77,7 +76,7 @@ Each chapter has a matching branch so you can check out the code at any point in
 | `chapter-21-console-panel` | Run console panel |
 | `chapter-22-session-replay` | Browserbase session replay |
 | `chapter-23-billing` | Clerk Billing and Pro features |
-| `chapter-24-sentry-setup` | Sentry monitoring setup |
+| `chapter-24-sentry-setup` | Sentry monitoring setup (removed — see git history) |
 | `chapter-25-polish` | Final product polish |
 
 ```bash
@@ -126,7 +125,7 @@ git checkout chapter-16-browserbase-setup  # example: jump to Browserbase setup
     </td>
     <td width="50%" valign="top">
       <strong>SaaS-ready foundation</strong><br />
-      Ship with Clerk Billing gates, Resend email nodes, and Sentry monitoring.
+      Ship with working Clerk Billing plans, plan entitlements, and Resend email nodes.
     </td>
   </tr>
 </table>
@@ -140,7 +139,8 @@ git checkout chapter-16-browserbase-setup  # example: jump to Browserbase setup
 | Start | Starts a connected workflow | None |
 | Open URL | Navigates the shared browser session to a URL | URL, title |
 | Act | Performs a natural-language browser action | Success, message, URL |
-| Extract | Extracts page content from a natural-language instruction | Extraction |
+| Extract | Extracts page content from a natural-language instruction, optionally as typed fields | Extraction |
+| Assert | Fails the run when a referenced value doesn't match an expectation | Passed, Value |
 | Observe | Finds matching browser elements and actions | Matches, selector, description |
 | Agent | Runs a multi-step autonomous browser task | Success, message, completed |
 | Send Email | Sends an HTML email through Resend | Email ID |
@@ -158,7 +158,6 @@ git checkout chapter-16-browserbase-setup  # example: jump to Browserbase setup
 - [Liveblocks](https://cwa.run/liveblocks) project
 - [Browserbase](https://cwa.run/browserbase) account
 - [Resend](https://resend.com/) account
-- Optional [Sentry](https://cwa.run/sentry) project for error monitoring and source maps
 
 ### 1. Clone and install
 
@@ -197,16 +196,41 @@ LIVEBLOCKS_SECRET_KEY=
 BROWSERBASE_API_KEY=
 RESEND_API_KEY=
 
-NEXT_PUBLIC_SENTRY_DSN=
-SENTRY_DSN=
-SENTRY_AUTH_TOKEN=
+# Optional: accounts with full access regardless of plan (comma-separated).
+DEVELOPER_EMAILS=
+NEXT_PUBLIC_DEVELOPER_EMAILS=
 ```
 
 ### 3. Configure Clerk
 
 Create a Clerk application and enable Organizations. The dashboard requires an active organization, and every workflow is scoped to the current organization.
 
-To enable paid features, configure Clerk Billing with an organization plan whose slug is exactly `pro`. Agent nodes and Browserbase session replay check this plan in both the UI and server-side actions.
+Then enable **Billing** and create at least one organization plan in
+**Clerk Dashboard → Billing → Plans → Organization**. The app reads the plan list
+from Clerk, so every plan you create renders automatically on `/billing` — no
+code change or redeploy is needed. The default plan is the free tier; any plan
+listed in `PAID_PLAN_SLUGS` (`lib/plans.ts`) unlocks Pro features.
+
+The pricing grid always shows three tiers: **Free**, **Pro**, and **Enterprise**.
+Free and Pro come from Clerk once those plans exist (`free_org` and `pro`), and a
+built-in catalog (`FREE_PLAN` / `PRO_PLAN` in `lib/plans.ts`) keeps the tier
+visible and priced until then. Pro checkout turns on automatically when a Clerk
+organization plan with the slug `pro` is created. Paid features — the Agent node,
+session replays, and live session view — are marked with a **Pro** badge in the
+UI and enforced server-side by `getEntitlements`.
+
+### Developer access
+
+A developer account gets every feature regardless of the organization's plan:
+
+1. **Preferred:** set `publicMetadata.developer = true` on the user in Clerk, or
+2. list their email in `DEVELOPER_EMAILS` (server) and
+   `NEXT_PUBLIC_DEVELOPER_EMAILS` (client, comma-separated).
+
+Local development (`NODE_ENV=development`) also has full access, so the product
+is testable without configuring billing. Access rules live in `lib/access.ts`
+(server) and `features/workflows/hooks/use-entitlements.ts` (client) so they
+can't drift.
 
 ### 4. Set up the database
 
@@ -276,7 +300,7 @@ railway up --detach -m "Initial deployment"
 
 ### 2. Add production variables
 
-Copy the values from `.env.local` into the Railway service variables. Use production credentials for Clerk, Neon, Trigger.dev, Liveblocks, Browserbase, Resend, and Sentry.
+Copy the values from `.env.local` into the Railway service variables. Use production credentials for Clerk, Neon, Trigger.dev, Liveblocks, Browserbase, and Resend.
 
 ```bash
 NEXT_PUBLIC_CLERK_SIGN_IN_URL=/sign-in
@@ -344,8 +368,8 @@ flowchart LR
 3. **Schedule** - Trigger.dev topologically sorts connected nodes and executes them in dependency order.
 4. **Automate** - Browser nodes share one Browserbase-backed Stagehand session for the entire run.
 5. **Connect** - Node outputs are stored by node ID and interpolated into downstream inputs.
-6. **Observe** - Trigger.dev streams step status, timing, outputs, and errors back to the console.
-7. **Replay** - Completed browser runs expose their recording through a server-side replay proxy.
+6. **Observe** - Trigger.dev streams step status, timing, outputs, and errors back to the console, and each run is persisted to `workflow_runs` for durable history.
+7. **Watch** - A running browser session can be opened in Browserbase's live view; completed runs expose their recording through a server-side replay proxy.
 
 <br />
 
@@ -357,9 +381,11 @@ app/
 ├── (dashboard)/                # Workflow dashboard, editor, and billing page
 └── api/
     ├── liveblocks/             # Liveblocks authentication and user resolution
-    └── replays/                # Browserbase recording proxy
+    ├── replays/                # Browserbase recording proxy
+    └── sessions/               # Browserbase live-view (debug URL) proxy
 components/
-├── app-sidebar.tsx             # Organization and workflow navigation
+├── app-sidebar.tsx             # Organization, workflow, and plan navigation
+├── site-header.tsx             # Breadcrumb bar, theme toggle, account menu
 └── ui/                         # Shared UI primitives
 features/
 └── workflows/
@@ -409,4 +435,3 @@ lib/
 | Clerk | Authentication, organizations, and subscription plans |
 | Neon and Drizzle | Serverless Postgres and typed database access |
 | Resend | Email workflow execution |
-| Sentry | Frontend, server, edge, and background-task monitoring |

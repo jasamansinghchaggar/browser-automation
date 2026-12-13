@@ -1,15 +1,21 @@
 "use server"
 
-import * as Sentry from "@sentry/nextjs"
 import { auth } from "@clerk/nextjs/server"
 import { runs, tasks } from "@trigger.dev/sdk"
 import { revalidatePath } from "next/cache"
 import { redirect } from "next/navigation"
 
-import type { runWorkflowTask } from "@/features/workflows/tasks/run-workflow";
+import type { runWorkflowTask } from "@/features/workflows/tasks/run-workflow"
 
+import { getEntitlements } from "@/lib/access"
 import { liveblocks } from "@/lib/liveblocks"
-import { createWorkflow, deleteWorkflow, saveWorkflowGraph } from "@/features/workflows/data"
+import {
+  createWorkflow,
+  deleteWorkflow,
+  finishWorkflowRun,
+  saveWorkflowGraph,
+  updateWorkflowName,
+} from "@/features/workflows/data"
 import { WorkflowGraph } from "@/lib/db/schema"
 
 export async function createWorkflowAction(name: string) {
@@ -19,11 +25,7 @@ export async function createWorkflowAction(name: string) {
     throw new Error("No active organization")
   }
 
-  Sentry.getIsolationScope().setAttributes({ action: "createWorkflowAction", orgId })
-
   const workflow = await createWorkflow(orgId, name)
-
-  Sentry.logger.info("Workflow created", { workflowId: workflow.id, orgId })
 
   revalidatePath("/workflows", "layout")
   redirect(`/workflows/${workflow.id}`)
@@ -36,26 +38,53 @@ export async function deleteWorkflowAction(id: string) {
     throw new Error("No active organization")
   }
 
-  Sentry.getIsolationScope().setAttributes({
-    action: "deleteWorkflowAction",
-    orgId,
-    workflowId: id,
-  })
-
   const workflow = await deleteWorkflow(orgId, id)
 
   if (!workflow) {
-    Sentry.logger.warn("Workflow delete skipped — not found", { workflowId: id, orgId })
     throw new Error("Workflow not found")
   }
 
   // The workflow id doubles as its Liveblocks room id — clean it up too.
   await liveblocks.deleteRoom(id)
 
-  Sentry.logger.info("Workflow deleted", { workflowId: id, orgId })
-
   revalidatePath("/workflows", "layout")
   redirect("/")
+}
+
+export async function renameWorkflowAction({
+  id,
+  name,
+}: {
+  id: string
+  name: string
+}) {
+  const { orgId } = await auth()
+
+  if (!orgId) {
+    throw new Error("No active organization")
+  }
+
+  const trimmed = name.trim()
+  if (!trimmed) {
+    throw new Error("Workflow name cannot be empty")
+  }
+  if (trimmed.length > 80) {
+    throw new Error("Workflow name must be 80 characters or fewer")
+  }
+
+  const workflow = await updateWorkflowName({ orgId, id, name: trimmed })
+
+  if (!workflow) {
+    throw new Error("Workflow not found")
+  }
+
+  // The room metadata carries the workflow title for collaborators.
+  await liveblocks
+    .updateRoom(id, { metadata: { title: trimmed } })
+    .catch(() => undefined)
+
+  revalidatePath("/workflows", "layout")
+  revalidatePath(`/workflows/${id}`)
 }
 
 export async function runWorkflowAction({
@@ -65,57 +94,30 @@ export async function runWorkflowAction({
   id: string
   graph: WorkflowGraph
 }) {
-  const { orgId, has } = await auth()
+  const { orgId } = await auth()
 
   if (!orgId) {
     throw new Error("No active organization")
   }
 
-  // The Agent node is Pro-only. Enforce it here rather than in the run task: the
-  // action holds the Clerk session (and has()), while the Trigger.dev task runs
-  // with no auth context. has() evaluates the active org, confirmed above.
-  Sentry.getIsolationScope().setAttributes({
-    action: "runWorkflowAction",
-    orgId,
-    workflowId: id,
-  })
+  const { isPro } = await getEntitlements()
 
+  // The Agent node is a paid feature. Enforce it here rather than in the run
+  // task: the action holds the Clerk session, while the Trigger.dev task runs
+  // with no auth context. Developer accounts bypass this via getEntitlements.
   const hasAgentNode = graph.nodes.some((node) => node.data.type === "agent")
-  if (
-    hasAgentNode &&
-    process.env.NODE_ENV !== "development" &&
-    !has({ plan: "pro" })
-  ) {
-    Sentry.logger.warn("Workflow run denied — Agent node requires Pro plan", {
-      workflowId: id,
-      orgId,
-    })
-    throw new Error("The Agent node requires the Pro plan.")
+  if (hasAgentNode && !isPro) {
+    throw new Error("The Agent node requires a paid plan.")
   }
 
-  try {
-    await saveWorkflowGraph({ orgId, id, graph })
-  } catch (error) {
-    Sentry.logger.warn("Workflow run blocked — graph validation failed", {
-      workflowId: id,
-      orgId,
-    })
-    throw error
-  }
+  // Validate + persist the graph before spending a run on it.
+  await saveWorkflowGraph({ orgId, id, graph })
 
   const handle = await tasks.trigger<typeof runWorkflowTask>(
     "run-workflow",
     { workflowId: id, orgId },
     { tags: [`workflow:${id}`] }
   )
-
-  Sentry.logger.info("Workflow run triggered", {
-    workflowId: id,
-    orgId,
-    runId: handle.id,
-    nodeCount: graph.nodes.length,
-    hasAgentNode,
-  })
 
   return handle
 }
@@ -124,13 +126,11 @@ export async function cancelWorkflowRunAction(runId: string) {
   const { orgId } = await auth()
   if (!orgId) throw new Error("No active organization")
 
-  Sentry.getIsolationScope().setAttributes({
-    action: "cancelWorkflowRunAction",
-    orgId,
-    runId,
-  })
-
   await runs.cancel(runId)
 
-  Sentry.logger.info("Workflow run cancelled", { runId, orgId })
+  // A cancelled run may never reach the task's failure path, so mark the stored
+  // row here. Keep the steps already persisted from the live metadata if any.
+  await finishWorkflowRun({ id: runId, status: "cancelled" }).catch(
+    () => undefined
+  )
 }

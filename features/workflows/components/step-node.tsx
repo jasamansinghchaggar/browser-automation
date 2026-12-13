@@ -6,7 +6,9 @@ import {
   type StepNodeType,
 } from "@/features/workflows/nodes/node-registry"
 import { useLatestRunSteps } from "@/features/workflows/components/workflow-runs-provider"
+import { ProBadge } from "@/components/pro-badge"
 import { Spinner } from "@/components/ui/spinner"
+import { PREMIUM_NODES } from "@/lib/plans"
 import { cn } from "@/lib/utils"
 
 function StepNodeComponent({ id, data, selected }: NodeProps<StepNodeType>) {
@@ -29,7 +31,7 @@ function StepNodeComponent({ id, data, selected }: NodeProps<StepNodeType>) {
   return (
     <div
       className={cn(
-        "min-w-50 max-w-80 rounded-(--radius) border-2 border-border bg-card text-card-foreground",
+        "max-w-80 min-w-50 rounded-(--radius) border-2 border-border bg-card text-card-foreground",
         isRunning && "border-blue-500",
         isFailed && "border-destructive",
         selected && "ring-2 ring-ring ring-offset-2 ring-offset-background"
@@ -51,9 +53,14 @@ function StepNodeComponent({ id, data, selected }: NodeProps<StepNodeType>) {
             def.accent
           )}
         >
-          {isRunning ? <Spinner className="size-4" /> : <Icon className="size-4" />}
+          {isRunning ? (
+            <Spinner className="size-4" />
+          ) : (
+            <Icon className="size-4" />
+          )}
         </div>
         <span className="text-sm font-semibold">{title}</span>
+        {PREMIUM_NODES.has(type) && <ProBadge className="ml-auto" />}
       </div>
 
       {fields.length > 0 && (
@@ -65,8 +72,12 @@ function StepNodeComponent({ id, data, selected }: NodeProps<StepNodeType>) {
                 key={field.key}
                 className="flex items-center justify-between gap-4 text-xs"
               >
-                <span className="shrink-0 text-muted-foreground">{field.label}</span>
-                <span className="truncate font-medium">{values[field.key]}</span>
+                <span className="shrink-0 text-muted-foreground">
+                  {field.label}
+                </span>
+                <span className="truncate font-medium">
+                  {values[field.key]}
+                </span>
               </div>
             ))}
           </div>

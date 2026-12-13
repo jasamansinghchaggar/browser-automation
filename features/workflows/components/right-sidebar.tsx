@@ -23,7 +23,16 @@ import { Label } from "@/components/ui/label"
 import { ResizablePanel } from "@/components/ui/resizable"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Textarea } from "@/components/ui/textarea"
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select"
 
+import { ProBadge } from "@/components/pro-badge"
+import { PREMIUM_NODES } from "@/lib/plans"
 import {
   cancelWorkflowRunAction,
   deleteWorkflowAction,
@@ -31,7 +40,7 @@ import {
 } from "@/features/workflows/actions"
 import { NodeIcon } from "@/features/workflows/components/node-icon"
 import { useLiveRun } from "@/features/workflows/components/workflow-runs-provider"
-import { useProPlan } from "@/features/workflows/hooks/use-pro-plan"
+import { useEntitlements } from "@/features/workflows/hooks/use-entitlements"
 import { useUpstreamConnections } from "@/features/workflows/hooks/use-upstream-connections"
 import { validateGraph } from "@/features/workflows/lib/validate-graph"
 import {
@@ -92,6 +101,23 @@ function Field({
   // field a clicked token should land in.
   onFocus: () => void
 }) {
+  if (field.options) {
+    return (
+      <Select value={value || undefined} onValueChange={onChange}>
+        <SelectTrigger id={field.key} className="w-full" onFocus={onFocus}>
+          <SelectValue placeholder={field.placeholder ?? "Select…"} />
+        </SelectTrigger>
+        <SelectContent>
+          {field.options.map((option) => (
+            <SelectItem key={option.value} value={option.value}>
+              {option.label}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+    )
+  }
+
   if (field.multiline) {
     return (
       <Textarea
@@ -212,8 +238,9 @@ const definitions = Object.values(nodeRegistry)
 
 // Node types that only orgs on the Pro plan can add. The Agent node is our most
 // expensive node, so it's gated; every other node stays free to keep workflow
-// building open to everyone.
-const premiumNodes = new Set<NodeType>(["agent"])
+// building open to everyone. The list lives in lib/plans so the palette and the
+// entitlements check can't drift.
+const premiumNodes = PREMIUM_NODES
 
 // The Toolbar tab: a button per node type that adds it to the canvas.
 function Palette() {
@@ -225,7 +252,7 @@ function Palette() {
   const height = useStore((s) => s.height)
   // Whether the active org is on Pro, plus a way to send them to upgrade. Gates
   // the premium nodes below.
-  const { isLoaded, isPro, goToUpgrade } = useProPlan()
+  const { isLoaded, isPro, goToUpgrade } = useEntitlements()
 
   // A premium node is locked until the plan check has loaded and confirms Pro.
   // We wait for `isLoaded` so a Pro org never flashes a locked state on mount.
@@ -243,7 +270,10 @@ function Palette() {
     const nodes = getNodes()
 
     // Only one trigger is allowed — a workflow has a single entry point.
-    if (def.kind === "trigger" && nodes.some((n) => n.data.kind === "trigger")) {
+    if (
+      def.kind === "trigger" &&
+      nodes.some((n) => n.data.kind === "trigger")
+    ) {
       toast.error("A workflow can only have one trigger.")
       return
     }
@@ -291,19 +321,27 @@ function Palette() {
                 .filter((def) => def.kind === section.kind)
                 .map((def) => {
                   const type = def.type as NodeType
+                  const isPremium = premiumNodes.has(type)
                   const locked = isLocked(type)
                   return (
                     <Button
                       key={def.type}
                       variant="ghost"
                       onClick={() => add(type)}
-                      title={locked ? "Upgrade to Pro to add this node" : undefined}
+                      title={
+                        locked ? "Upgrade to Pro to add this node" : undefined
+                      }
                       className="justify-start gap-2.5 px-1.5 text-xs"
                     >
                       <NodeIcon type={type} />
                       {def.label}
-                      {locked && (
-                        <Lock className="ml-auto size-3.5 text-muted-foreground" />
+                      {(isPremium || locked) && (
+                        <span className="ml-auto flex items-center gap-1.5">
+                          {isPremium && <ProBadge />}
+                          {locked && (
+                            <Lock className="size-3.5 text-muted-foreground" />
+                          )}
+                        </span>
                       )}
                     </Button>
                   )
@@ -400,7 +438,13 @@ function RunButton({ workflowId }: { workflowId: string }) {
         }
 
         startTransition(async () => {
-          await runWorkflowAction({ id: workflowId, graph })
+          try {
+            await runWorkflowAction({ id: workflowId, graph })
+          } catch (error) {
+            toast.error(
+              error instanceof Error ? error.message : "Couldn't start the run."
+            )
+          }
         })
       }}
     >
@@ -418,7 +462,8 @@ export function RightSidebar({ workflowId }: { workflowId: string }) {
   const [tab, setTab] = useState("toolbar")
 
   // TODO: read the currently selected node from React Flow.
-  const selected = useStore((s) => s.nodes.find((n) => n.selected)) as StepNodeType | undefined
+  const selected = useStore((s) => s.nodes.find((n) => n.selected)) as
+    StepNodeType | undefined
 
   // TODO: auto-switch to the Editor tab when the selection changes.
   const [prevSelectedId, setPrevSelectedId] = useState(selected?.id)

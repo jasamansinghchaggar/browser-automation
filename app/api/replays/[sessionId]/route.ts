@@ -1,8 +1,9 @@
-import * as Sentry from "@sentry/nextjs"
 import { auth } from "@clerk/nextjs/server"
 import { NotFoundError } from "@browserbasehq/sdk"
 
+import { getEntitlements } from "@/lib/access"
 import { browserbase } from "@/lib/browserbase"
+import { getRunBySession } from "@/features/workflows/data"
 
 // Proxies a Browserbase session's replay so the browser can play it back. The
 // retrieval needs the secret API key, so it can only happen server-side — the
@@ -16,29 +17,24 @@ export async function GET(
   _request: Request,
   { params }: { params: Promise<{ sessionId: string }> }
 ) {
-  const { userId, orgId, has } = await auth()
+  const { userId, orgId } = await auth()
   if (!userId || !orgId) {
     return new Response("Unauthorized", { status: 401 })
   }
 
   const { sessionId } = await params
+  const { isPro } = await getEntitlements()
 
-  Sentry.getIsolationScope().setAttributes({
-    route: "GET /api/replays/[sessionId]",
-    userId,
-    orgId,
-    sessionId,
-  })
+  // Session replay is a paid feature. Gate it here, not just in the UI, so a
+  // free org can't pull a recording by calling the route directly.
+  if (!isPro) {
+    return new Response("A paid plan is required", { status: 403 })
+  }
 
-  // Session replay is a Pro feature. Gate it here, not just in the UI, so a
-  // non-pro org can't pull a recording by calling the route directly. `has`
-  // evaluates the active org, which we've confirmed exists above.
-  if (process.env.NODE_ENV !== "development" && !has({ plan: "pro" })) {
-    Sentry.logger.warn("Session replay denied — Pro plan required", {
-      orgId,
-      sessionId,
-    })
-    return new Response("Pro plan required", { status: 403 })
+  // Only replay sessions that belong to one of this organization's runs.
+  const run = await getRunBySession(orgId, sessionId)
+  if (!run) {
+    return new Response("Session not found", { status: 404 })
   }
 
   try {
@@ -58,12 +54,6 @@ export async function GET(
       firstPage.pageId
     )
     const m3u8 = await playlist.text()
-
-    Sentry.logger.info("Session replay served", {
-      sessionId,
-      orgId,
-      pageCount: replay.pages.length,
-    })
 
     return new Response(m3u8, {
       status: 200,

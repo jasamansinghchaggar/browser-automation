@@ -7,6 +7,7 @@ import {
   MousePointerClick,
   Pointer,
   ScanText,
+  ShieldCheck,
   type LucideIcon,
 } from "lucide-react"
 
@@ -20,6 +21,9 @@ export type NodeField = {
   // Render as a multi-line textarea instead of a single-line input.
   multiline?: boolean
   required?: boolean
+  // Render a select instead of a text input. The stored value is the option's
+  // `value`.
+  options?: { label: string; value: string }[]
 }
 
 export type NodeOutput = {
@@ -55,7 +59,12 @@ export const nodeRegistry = {
     icon: Globe,
     accent: "bg-emerald-500 text-white",
     fields: [
-      { key: "url", label: "URL", placeholder: "https://youtube.com", required: true },
+      {
+        key: "url",
+        label: "URL",
+        placeholder: "https://youtube.com",
+        required: true,
+      },
     ],
     outputs: [
       { path: "url", label: "URL" },
@@ -97,8 +106,48 @@ export const nodeRegistry = {
         multiline: true,
         required: true,
       },
+      {
+        key: "fields",
+        label: "Fields (optional)",
+        placeholder: "price, title, availability",
+      },
     ],
     outputs: [{ path: "extraction", label: "Extraction" }],
+  },
+  assert: {
+    type: "assert",
+    kind: "action",
+    label: "Assert",
+    icon: ShieldCheck,
+    accent: "bg-lime-500 text-white",
+    fields: [
+      {
+        key: "value",
+        label: "Value",
+        placeholder: "{{ extract-1.extraction.price }}",
+        required: true,
+      },
+      {
+        key: "operator",
+        label: "Operator",
+        placeholder: "Select operator",
+        options: [
+          { label: "Exists", value: "exists" },
+          { label: "Equals", value: "equals" },
+          { label: "Does not equal", value: "not-equals" },
+          { label: "Contains", value: "contains" },
+        ],
+      },
+      {
+        key: "expected",
+        label: "Expected",
+        placeholder: "99.00",
+      },
+    ],
+    outputs: [
+      { path: "passed", label: "Passed" },
+      { path: "value", label: "Value" },
+    ],
   },
   observe: {
     type: "observe",
@@ -149,8 +198,18 @@ export const nodeRegistry = {
     icon: Mail,
     accent: "bg-teal-500 text-white",
     fields: [
-      { key: "to", label: "To", placeholder: "person@example.com", required: true },
-      { key: "subject", label: "Subject", placeholder: "Hello", required: true },
+      {
+        key: "to",
+        label: "To",
+        placeholder: "person@example.com",
+        required: true,
+      },
+      {
+        key: "subject",
+        label: "Subject",
+        placeholder: "Hello",
+        required: true,
+      },
       {
         key: "body",
         label: "Body",

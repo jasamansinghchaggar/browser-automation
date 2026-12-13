@@ -4,9 +4,10 @@ import { notFound } from "next/navigation"
 import { ReactFlowProvider } from "@xyflow/react"
 
 import { liveblocks } from "@/lib/liveblocks"
-import { getWorkflow } from "@/features/workflows/data"
+import { getWorkflow, listWorkflowRuns } from "@/features/workflows/data"
 import { Room } from "@/features/workflows/components/room"
 import { WorkflowShell } from "@/features/workflows/components/workflow-shell"
+import { WorkflowHeader } from "@/features/workflows/components/workflow-header"
 import { WorkflowRunsProvider } from "@/features/workflows/components/workflow-runs-provider"
 
 export default async function Page({
@@ -45,15 +46,36 @@ export default async function Page({
     expirationTime: "1hr",
   })
 
+  // Durable history, so the console still lists past runs after the realtime
+  // window closes. Dates are serialized for the client boundary.
+  const storedRuns = await listWorkflowRuns(orgId, id)
+  const initialRuns = storedRuns.map((run) => ({
+    id: run.id,
+    status: run.status,
+    createdAt: run.createdAt.toISOString(),
+    steps: run.steps ?? null,
+    browserbaseSessionId: run.browserbaseSessionId ?? null,
+    error: run.error ?? null,
+  }))
+
   // The canvas and the sidebar's node palette live in separate components, so a
   // single ReactFlowProvider wraps both to give them one shared React Flow store.
   return (
-    <Room roomId={id}>
-      <ReactFlowProvider>
-        <WorkflowRunsProvider workflowId={id} accessToken={runsToken}>
-          <WorkflowShell workflowId={id} />
-        </WorkflowRunsProvider>
-      </ReactFlowProvider>
-    </Room>
+    <div className="flex h-full min-h-0 flex-col">
+      <WorkflowHeader id={id} name={workflow.name} />
+      <div className="min-h-0 flex-1">
+        <Room roomId={id}>
+          <ReactFlowProvider>
+            <WorkflowRunsProvider
+              workflowId={id}
+              accessToken={runsToken}
+              initialRuns={initialRuns}
+            >
+              <WorkflowShell workflowId={id} />
+            </WorkflowRunsProvider>
+          </ReactFlowProvider>
+        </Room>
+      </div>
+    </div>
   )
 }

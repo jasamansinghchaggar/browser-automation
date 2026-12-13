@@ -12,6 +12,9 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Trigger.dev's dev worker writes throwaway bundle output here; linting it
+    // races with the watcher and crashes ESLint when files disappear mid-read.
+    ".trigger/**",
   ]),
 ]);
 

@@ -7,12 +7,18 @@ import {
   interpolate,
   type NodeOutputs,
 } from "@/features/workflows/lib/interpolate"
-import { getWorkflow } from "@/features/workflows/data"
+import {
+  attachRunSession,
+  finishWorkflowRun,
+  getWorkflow,
+  startWorkflowRun,
+} from "@/features/workflows/data"
 import type { NodeType } from "@/features/workflows/nodes/node-registry"
 
 // One entry per node the run will walk, published to the run's metadata under
 // "steps" so the canvas — and the run console below it — can watch each node
-// move through its lifecycle live and inspect what it produced.
+// move through its lifecycle live and inspect what it produced. The same shape
+// is persisted to the workflow_runs table for durable history.
 export type RunStep = {
   nodeId: string
   // The node's registry type (for its icon/accent) and title, denormalized so
@@ -29,12 +35,15 @@ export type RunStep = {
 }
 
 // The Trigger.dev task the Run button fires. It loads the saved graph, works out
-// what order the nodes should run in, and walks them. For now each node just
-// announces itself — real execution (per-node executors, live progress, browser
-// sessions) gets layered on from here.
+// what order the nodes should run in, and walks them. Each step publishes live
+// status/output to run metadata and the finished run is written to the database.
 export const runWorkflowTask = task({
   id: "run-workflow",
-  run: async ({ workflowId, orgId }: { workflowId: string; orgId: string }) => {
+  run: async (
+    { workflowId, orgId }: { workflowId: string; orgId: string },
+    { ctx }
+  ) => {
+    const runId = ctx.run.id
     const workflow = await getWorkflow(orgId, workflowId)
     if (!workflow?.graph) throw new Error(`Workflow ${workflowId} has no graph`)
 
@@ -73,6 +82,9 @@ export const runWorkflowTask = task({
     const publishSteps = () =>
       metadata.set("steps", steps as unknown as DeserializedJson[])
 
+    // Persist the run immediately so it shows up in history even if the process
+    // dies mid-run. A retry upserts this same Trigger run id.
+    await startWorkflowRun({ id: runId, orgId, workflowId })
     publishSteps()
 
     // The run owns one Browserbase session, opened lazily on the first browser step
@@ -80,9 +92,9 @@ export const runWorkflowTask = task({
     // LLM routes through Browserbase's Model Gateway (BROWSERBASE_API_KEY), so no
     // separate provider key is needed.
     let stagehand: Stagehand | undefined
-    // The Browserbase session id, captured the moment the session opens so it can
-    // be returned in the run's output — a panel reads it there to fetch the replay
-    // once the run finishes and the recording is available.
+    // The Browserbase session id, published as soon as the session opens so the
+    // console can offer a live view, and returned in the run's output so a panel
+    // can fetch the replay once the run finishes and the recording is available.
     let browserbaseSessionId: string | undefined
     const getStagehand = async () => {
       if (stagehand) return stagehand
@@ -97,6 +109,13 @@ export const runWorkflowTask = task({
       })
       await stagehand.init()
       browserbaseSessionId = stagehand.browserbaseSessionID
+      // Publish + persist the id the moment it exists: the console uses it to
+      // open a live view while the run is still executing, and the debug route
+      // checks it against the owning org.
+      if (browserbaseSessionId) {
+        metadata.set("browserbaseSessionId", browserbaseSessionId)
+        await attachRunSession({ id: runId, browserbaseSessionId })
+      }
       return stagehand
     }
 
@@ -153,6 +172,27 @@ export const runWorkflowTask = task({
         publishSteps()
         await metadata.flush()
         await stagehand?.close()
+
+        // Persist the failure, but never mask the original error if the write
+        // itself fails.
+        try {
+          await finishWorkflowRun({
+            id: runId,
+            status: "failed",
+            steps,
+            browserbaseSessionId,
+            error: step.error,
+          })
+        } catch (persistError) {
+          logger.error("Failed to persist failed run", {
+            runId,
+            error:
+              persistError instanceof Error
+                ? persistError.message
+                : String(persistError),
+          })
+        }
+
         throw error
       }
 
@@ -162,6 +202,23 @@ export const runWorkflowTask = task({
     }
 
     await stagehand?.close()
+
+    try {
+      await finishWorkflowRun({
+        id: runId,
+        status: "completed",
+        steps,
+        browserbaseSessionId,
+      })
+    } catch (persistError) {
+      logger.error("Failed to persist completed run", {
+        runId,
+        error:
+          persistError instanceof Error
+            ? persistError.message
+            : String(persistError),
+      })
+    }
 
     return { steps, browserbaseSessionId }
   },
