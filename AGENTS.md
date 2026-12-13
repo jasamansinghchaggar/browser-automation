@@ -5,6 +5,19 @@
 This version has breaking changes — APIs, conventions, and file structure may all differ from your training data. Read the relevant guide in `node_modules/next/dist/docs/` before writing any code. Heed deprecation notices.
 <!-- END:nextjs-agent-rules -->
 
+## Git commit messages
+
+Use a single line in Conventional Commits format: `<type>(<scope>): <short description>`.
+
+- Type and scope are required. Choose a scope that names the modified module or component.
+- Allowed types: `feat`, `fix`, `refactor`, `docs`, `style`, `test`, `chore`, `perf`, `build`, `ci`, `revert`.
+- Use lowercase throughout. Start the description with an imperative verb and keep it concise and specific.
+- Limit the entire line to 50 characters, including the type, scope, and separators.
+- Omit the body, footer, emojis, and trailing punctuation.
+- Follow these rules even when using `git commit -m`, which bypasses the `.gitmessage` template.
+
+Example: `fix(workflows): retry failed runs`
+
 ## Browserbase observability
 
 Session recordings, replays, live view, and logs come from the core Browserbase SDK

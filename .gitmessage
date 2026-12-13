@@ -1,0 +1,9 @@
+# <type>(<scope>): <short description>
+#
+# type and scope are required. use the modified module or component as the scope.
+# types: feat, fix, refactor, docs, style, test, chore, perf, build, ci, revert
+# use lowercase and start the description with an imperative verb.
+# keep the description concise and specific. limit the entire line to 50 characters.
+# omit the body, footer, emojis, and trailing punctuation.
+#
+# example: fix(workflows): retry failed runs
