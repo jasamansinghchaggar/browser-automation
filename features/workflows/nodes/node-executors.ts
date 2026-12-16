@@ -7,6 +7,7 @@ import type {
 import { act } from "./act"
 import { agent } from "./agent"
 import { assertValue } from "./assert"
+import { evaluateCondition } from "./condition"
 import { extract } from "./extract"
 import { observe } from "./observe"
 import { openUrl } from "./open-url"
@@ -43,6 +44,7 @@ export const nodeExecutors: Partial<Record<NodeType, NodeExecutor>> = {
       operator: values.operator,
       expected: values.expected,
     }),
+  condition: async ({ values }) => evaluateCondition(values),
   agent: async ({ values, getStagehand }) =>
     agent({ stagehand: await getStagehand(), instruction: values.instruction }),
   "send-email": async ({ values, runId, nodeId }) =>

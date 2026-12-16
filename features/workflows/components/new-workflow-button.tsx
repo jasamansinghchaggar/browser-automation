@@ -38,7 +38,6 @@ export function NewWorkflowButton({
       <Button
         onClick={handleCreateWorkflow}
         disabled={isPending}
-        variant={compact ? "ghost" : "default"}
         size={compact ? "sm" : "default"}
       >
         {isPending ? <Spinner aria-hidden="true" /> : <PlusIcon />}

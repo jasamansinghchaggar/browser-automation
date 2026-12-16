@@ -1,6 +1,9 @@
 import type { Edge } from "@xyflow/react"
 import {
+  boolean,
+  date,
   index,
+  integer,
   jsonb,
   pgTable,
   text,
@@ -27,6 +30,43 @@ export const workflows = pgTable("workflows", {
 
 export type Workflow = typeof workflows.$inferSelect
 
+export const workflowCopies = pgTable(
+  "workflow_copies",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: text("user_id").notNull(),
+    workflowId: uuid("workflow_id")
+      .notNull()
+      .references(() => workflows.id, { onDelete: "cascade" }),
+    graph: jsonb("graph").$type<WorkflowGraph>().notNull(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  },
+  (table) => [index("workflow_copies_expires_idx").on(table.expiresAt)]
+)
+
+export const workflowSchedules = pgTable(
+  "workflow_schedules",
+  {
+    workflowId: uuid("workflow_id")
+      .primaryKey()
+      .references(() => workflows.id, { onDelete: "cascade" }),
+    orgId: text("org_id").notNull(),
+    time: text("time").notNull(),
+    timezone: text("timezone").notNull(),
+    weekday: integer("weekday"),
+    startDate: date("start_date"),
+    once: boolean("once").notNull().default(false),
+    nextRunAt: timestamp("next_run_at", { withTimezone: true }),
+    authorizedBy: text("authorized_by"),
+    development: boolean("development"),
+    version: uuid("version").notNull().defaultRandom(),
+    lastSkippedReason: text("last_skipped_reason"),
+  },
+  (table) => [index("workflow_schedules_due_idx").on(table.nextRunAt)]
+)
+
+export type WorkflowSchedule = typeof workflowSchedules.$inferSelect
+
 export type WorkflowRunStatus =
   "executing" | "completed" | "failed" | "cancelled"
 
@@ -43,6 +83,7 @@ export const workflowRuns = pgTable(
       .notNull()
       .references(() => workflows.id, { onDelete: "cascade" }),
     status: text("status").$type<WorkflowRunStatus>().notNull(),
+    scheduledFor: timestamp("scheduled_for", { withTimezone: true }),
     steps: jsonb("steps").$type<RunStep[]>(),
     browserbaseSessionId: text("browserbase_session_id"),
     error: text("error"),

@@ -15,6 +15,20 @@
       "when": 1797151349700,
       "tag": "0001_dizzy_mathemanic",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797356121922,
+      "tag": "0002_workflow_copy_and_schedules",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1797442851295,
+      "tag": "0003_workflow_schedule_start",
+      "breakpoints": true
     }
   ]
 }

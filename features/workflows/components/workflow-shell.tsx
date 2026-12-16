@@ -1,6 +1,6 @@
 "use client"
 
-import { useRef, useState } from "react"
+import { useRef, useState, type ComponentProps } from "react"
 import { useReactFlow, useStore } from "@xyflow/react"
 
 import { Button } from "@/components/ui/button"
@@ -21,6 +21,7 @@ import type { StepNodeType } from "@/features/workflows/nodes/node-registry"
 
 import { Canvas } from "./canvas"
 import { ConsolePanel } from "./console-panel"
+import { WorkflowScheduleButton } from "./workflow-schedule-button"
 import {
   RightSidebar,
   RunButton,
@@ -35,11 +36,15 @@ export function WorkflowShell({
   workflowName,
   canAddProSteps,
   canRunPro,
+  schedule: initialSchedule,
+  hasSavedGraph,
 }: {
   workflowId: string
   workflowName: string
   canAddProSteps: boolean
   canRunPro: boolean
+  schedule: ComponentProps<typeof WorkflowScheduleButton>["schedule"]
+  hasSavedGraph: boolean
 }) {
   const isMobile = useIsMobile()
   const selected = useStore((state) =>
@@ -50,6 +55,7 @@ export function WorkflowShell({
   const [selectedId, setSelectedId] = useState(selected?.id)
   const [drawer, setDrawer] = useState<EditorTab | null>(null)
   const [showErrors, setShowErrors] = useState(false)
+  const [schedule, setSchedule] = useState(initialSchedule)
   const returnFocus = useRef<HTMLElement | null>(null)
 
   if (selected?.id !== selectedId) {
@@ -102,7 +108,13 @@ export function WorkflowShell({
           >
             Step Settings
           </Button>
-          <ConsolePanel canWatch={canRunPro} />
+          <ConsolePanel canWatch={canRunPro} schedule={schedule} />
+          <WorkflowScheduleButton
+            workflowId={workflowId}
+            schedule={schedule}
+            onScheduleChange={setSchedule}
+            hasSavedGraph={hasSavedGraph}
+          />
           <WorkflowActions
             workflowId={workflowId}
             workflowName={workflowName}

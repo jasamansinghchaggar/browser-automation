@@ -2,6 +2,7 @@ import type { Node } from "@xyflow/react"
 import {
   Bot,
   Eye,
+  GitBranch,
   Globe,
   Mail,
   MousePointerClick,
@@ -10,6 +11,7 @@ import {
   ShieldCheck,
   type LucideIcon,
 } from "lucide-react"
+import { conditionBranches } from "./condition"
 
 export type StepNodeKind = "trigger" | "action"
 
@@ -42,6 +44,10 @@ export type NodeDefinition = {
   accent: string // Tailwind classes for the icon chip color
   fields: NodeField[]
   outputs: NodeOutput[]
+  branches?: {
+    output: string
+    handles: readonly { id: string; label: string }[]
+  }
 }
 
 export const nodeRegistry = {
@@ -154,6 +160,39 @@ export const nodeRegistry = {
       { path: "passed", label: "Passed" },
       { path: "value", label: "Value" },
     ],
+  },
+  condition: {
+    type: "condition",
+    kind: "action",
+    label: "Condition",
+    icon: GitBranch,
+    accent: "bg-indigo-500 text-white",
+    branches: { output: "matched", handles: conditionBranches },
+    fields: [
+      {
+        key: "value",
+        label: "Value",
+        hint: "Enter text or insert an upstream output.",
+        required: true,
+      },
+      {
+        key: "operator",
+        label: "Operator",
+        required: true,
+        options: [
+          { label: "Equals", value: "equals" },
+          { label: "Does not equal", value: "not-equals" },
+          { label: "Contains", value: "contains" },
+          { label: "Is empty", value: "empty" },
+        ],
+      },
+      {
+        key: "expected",
+        label: "Expected",
+        hint: "Used for comparisons. Leave blank to compare against empty text.",
+      },
+    ],
+    outputs: [{ path: "matched", label: "Matched" }],
   },
   observe: {
     type: "observe",

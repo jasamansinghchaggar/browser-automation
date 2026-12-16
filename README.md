@@ -74,11 +74,17 @@ Open [http://localhost:3000](http://localhost:3000), sign in, and select or crea
 | Act | Performs a browser action described in natural language. |
 | Extract | Reads page data and can return named fields. |
 | Assert | Checks a value against a condition and fails the run if the check does not pass. |
+| Condition | Compares a value and follows the matching **True** or **False** connections. |
 | Observe | Finds browser elements or actions matching an instruction. |
 | Agent (Pro) | Executes a multi-step browser task from an instruction. |
 | Send Email | Sends an HTML email through Resend and returns the email ID. |
 
 Use **Upstream outputs** in Step Settings to insert a reference such as `{{ nodeId.path }}`. The runner resolves these references from earlier steps before executing the current step.
+
+## Reuse and Schedule Workflows
+
+- Choose **Copy workflow** from the editor’s workflow actions, then **Paste workflow** on **All workflows**. Pick the destination organization in the dialog. The new workflow has its own canvas and history. After copying across organizations, review step settings and re-enter any email recipients.
+- Open **Schedule** to choose a start date, time, and time zone, then run once, daily, or weekly. **Save workflow** saves canvas changes without starting a run. Scheduled runs use the last saved graph and appear as **Scheduled** in run history. Times skipped when clocks move forward are skipped; repeated times run once.
 
 ## Architecture
 
@@ -105,7 +111,7 @@ The Next.js application and Trigger.dev worker are deployed separately.
 
 1. Import the GitHub repository into Vercel, select the **Next.js** preset and **Node.js 24.x**, and set `main` as the production branch. Add the Clerk, database, Trigger.dev, Liveblocks, and Browserbase settings from `.env.prod` to Vercel’s **Production** environment. Select the deployment domain in Clerk’s production instance and use the keys issued by that instance.
 2. Apply the committed Drizzle migrations against the production database. On a host with production variables already set, use `npm run db:migrate`. From a checkout with both environments configured, use `npm run env:prod -- db:migrate`.
-3. Set `DATABASE_URL`, `BROWSERBASE_API_KEY`, `RESEND_API_KEY`, and `RESEND_FROM_EMAIL` in Trigger.dev’s **Production** environment. Deploy the worker with `npx trigger.dev@4.9.7 deploy --prod --env-file .env.prod`. Run this separately from the Vercel build.
+3. Set `DATABASE_URL`, `BROWSERBASE_API_KEY`, `RESEND_API_KEY`, `RESEND_FROM_EMAIL`, and `CLERK_SECRET_KEY` in Trigger.dev’s **Production** environment. If you use `DEVELOPER_EMAILS`, set the same value on the web app and worker so they agree on developer access. Deploy the worker with `npx trigger.dev@4.9.7 deploy --prod --env-file .env.prod`. Run this separately from the Vercel build.
 4. Confirm that the web application’s `TRIGGER_SECRET_KEY` targets the same Trigger.dev project and environment. Add the production origin to Clerk and any provider allowlists used by your deployment.
 
 ### Running With Production Credentials Locally
@@ -127,6 +133,7 @@ These commands use `.env.prod` for application settings and block fallback to `.
 | `npm run trigger:dev` | Start the local Trigger.dev worker using `.env.local`. |
 | `npm run build` / `npm start` | Build or serve the production application. |
 | `npm run typecheck` | Check TypeScript types. |
+| `npm test` | Run workflow regression tests. |
 | `npm run lint` | Run ESLint. |
 | `npm run format` | Format TypeScript and TSX files with Prettier. |
 | `npm run db:generate` | Generate a migration after a schema change. |

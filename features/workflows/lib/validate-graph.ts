@@ -1,4 +1,6 @@
 import toposort from "toposort"
+import { requiredBranches } from "./branching"
+import { referencedNodes } from "./interpolate"
 
 import type { WorkflowGraph } from "@/lib/db/schema"
 import {
@@ -69,9 +71,27 @@ export function getGraphIssues({ nodes, edges }: WorkflowGraph) {
     const targets = successors.get(edge.source) ?? []
     targets.push(edge.target)
     successors.set(edge.source, targets)
+    const source = byId.get(edge.source)!
+    const definition: NodeDefinition | undefined =
+      nodeRegistry[source.data.type]
+    if (
+      definition?.branches
+        ? !definition.branches.handles.some(
+            ({ id }) => id === edge.sourceHandle
+          )
+        : Boolean(edge.sourceHandle)
+    ) {
+      return [
+        {
+          message: "Reconnect this edge to a valid output.",
+          nodeId: source.id,
+        },
+      ]
+    }
   }
+  let order: string[]
   try {
-    toposort(edges.map((edge) => [edge.source, edge.target]))
+    order = toposort(edges.map((edge) => [edge.source, edge.target]))
   } catch {
     return [
       {
@@ -84,6 +104,14 @@ export function getGraphIssues({ nodes, edges }: WorkflowGraph) {
   }
 
   const reachable = reachableFrom(start.id, successors)
+  const hasBranches = actions.some((node) => {
+    const definition: NodeDefinition | undefined = nodeRegistry[node.data.type]
+    return definition?.branches
+  })
+  const branchRequirements = hasBranches
+    ? requiredBranches(start.id, order, edges)
+    : null
+  const reachableWithout = new Map<string, Set<string>>()
   return actions.flatMap((node) => {
     if (!reachable.has(node.id)) {
       return [
@@ -98,21 +126,62 @@ export function getGraphIssues({ nodes, edges }: WorkflowGraph) {
           nodeId: node.id,
         },
       ]
+    let guaranteed: Set<string> | undefined
     return definition.fields.flatMap((field) => {
       const error = fieldError(field, node.data.values[field.key] ?? "")
-      return error
-        ? [{ message: `${node.data.title}: ${error}`, nodeId: node.id }]
-        : []
+      if (error)
+        return [{ message: `${node.data.title}: ${error}`, nodeId: node.id }]
+      if (!branchRequirements) return []
+
+      for (const source of referencedNodes(node.data.values[field.key] ?? "")) {
+        const upstream =
+          source !== node.id && reachableFrom(source, successors).has(node.id)
+        if (upstream && !guaranteed) {
+          const choices = branchRequirements.get(node.id)
+          const active = new Map<string, string[]>()
+          for (const edge of edges) {
+            if (
+              edge.sourceHandle &&
+              choices?.get(edge.source) !== edge.sourceHandle
+            ) {
+              continue
+            }
+            const targets = active.get(edge.source) ?? []
+            targets.push(edge.target)
+            active.set(edge.source, targets)
+          }
+          guaranteed = reachableFrom(start.id, active)
+        }
+        if (upstream && guaranteed?.has(source)) continue
+        if (upstream && !reachableWithout.has(source)) {
+          reachableWithout.set(
+            source,
+            reachableFrom(start.id, successors, source)
+          )
+        }
+        if (upstream && !reachableWithout.get(source)?.has(node.id)) continue
+        return [
+          {
+            message: `${node.data.title}: ${field.label} references an output that may not be available on this path.`,
+            nodeId: node.id,
+          },
+        ]
+      }
+      return []
     })
   })
 }
 
-function reachableFrom(startId: string, successors: Map<string, string[]>) {
+function reachableFrom(
+  startId: string,
+  successors: Map<string, string[]>,
+  exclude?: string
+) {
   const seen = new Set<string>()
   const pending = [startId]
   while (pending.length > 0) {
     const id = pending.pop()!
-    if (seen.has(id)) continue
+    if (id === exclude || seen.has(id)) continue
     seen.add(id)
     for (const target of successors.get(id) ?? []) pending.push(target)
   }

@@ -17,8 +17,15 @@ import { useIsMobile } from "@/hooks/use-mobile"
 import { cn } from "@/lib/utils"
 import { InspectorPanel } from "./inspector-panel"
 import { LogsPanel, type ConsoleSelection } from "./logs-panel"
+import type { ScheduleView } from "./workflow-schedule-button"
 
-export function ConsolePanel({ canWatch }: { canWatch: boolean }) {
+export function ConsolePanel({
+  canWatch,
+  schedule,
+}: {
+  canWatch: boolean
+  schedule: ScheduleView | null
+}) {
   const params = useSearchParams()
   const pathname = usePathname()
   const isMobile = useIsMobile()
@@ -102,6 +109,7 @@ export function ConsolePanel({ canWatch }: { canWatch: boolean }) {
               hrefFor={hrefFor}
               navigate={navigate}
               canWatch={canWatch}
+              schedule={schedule}
               onReturnToCanvas={() =>
                 window.history.replaceState(null, "", hrefFor(null, false))
               }

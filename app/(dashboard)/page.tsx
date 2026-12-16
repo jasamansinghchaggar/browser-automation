@@ -21,6 +21,7 @@ import {
   EmptyTitle,
 } from "@/components/ui/empty"
 import { NewWorkflowButton } from "@/features/workflows/components/new-workflow-button"
+import { PasteWorkflowButton } from "@/features/workflows/components/paste-workflow-button"
 import { listWorkflows } from "@/features/workflows/data"
 
 export const metadata = { title: "Workflows" }
@@ -28,7 +29,7 @@ export const metadata = { title: "Workflows" }
 const PAGE_SIZE = 12
 
 export default async function Page({ searchParams }: PageProps<"/">) {
-  const { orgId } = await auth()
+  const { orgId, orgSlug } = await auth()
   const { page: pageParam } = await searchParams
   const requested = typeof pageParam === "string" ? Number(pageParam) : 1
   const page =
@@ -51,7 +52,16 @@ export default async function Page({ searchParams }: PageProps<"/">) {
               Build and run browser workflows with your team.
             </p>
           </div>
-          {workflows.length > 0 && <NewWorkflowButton />}
+          <div className="flex flex-wrap gap-2">
+            {orgId && (
+              <PasteWorkflowButton
+                key={orgId}
+                orgId={orgId}
+                orgSlug={orgSlug}
+              />
+            )}
+            {workflows.length > 0 && <NewWorkflowButton />}
+          </div>
         </div>
 
         {workflows.length === 0 ? (

@@ -29,6 +29,21 @@ export function WorkflowNav({
   const { state, isMobile, setOpenMobile } = useSidebar()
   const pathname = usePathname()
   const closeMobile = () => setOpenMobile(false)
+  const allWorkflows = (
+    <SidebarMenu>
+      <SidebarMenuItem>
+        <SidebarMenuButton asChild isActive={pathname === "/"}>
+          <Link
+            href="/"
+            onNavigate={closeMobile}
+            aria-current={pathname === "/" ? "page" : undefined}
+          >
+            All workflows
+          </Link>
+        </SidebarMenuButton>
+      </SidebarMenuItem>
+    </SidebarMenu>
+  )
   const links = (
     <SidebarMenu>
       {workflows.map(({ id, name }) => {
@@ -48,27 +63,14 @@ export function WorkflowNav({
           </SidebarMenuItem>
         )
       })}
-      <SidebarMenuItem>
-        <SidebarMenuButton asChild isActive={pathname === "/"}>
-          <Link
-            href="/"
-            onNavigate={closeMobile}
-            aria-current={pathname === "/" ? "page" : undefined}
-          >
-            All workflows
-          </Link>
-        </SidebarMenuButton>
-      </SidebarMenuItem>
     </SidebarMenu>
   )
 
   const content = (
-    <>
-      {workflows.length > 0 && (
-        <NewWorkflowButton compact onCreated={closeMobile} />
-      )}
+    <div className="flex flex-col gap-3 px-2 py-2">
+      <NewWorkflowButton compact onCreated={closeMobile} />
       {links}
-    </>
+    </div>
   )
 
   return (
@@ -85,11 +87,13 @@ export function WorkflowNav({
             align="start"
             className="max-h-[70dvh] overflow-auto overscroll-contain p-2"
           >
+            <div className="px-2 pt-2">{allWorkflows}</div>
             {content}
           </PopoverContent>
         </Popover>
       ) : (
         <>
+          <div className="px-2 pb-2">{allWorkflows}</div>
           <SidebarGroupLabel>Workflows</SidebarGroupLabel>
           <SidebarGroupContent>{content}</SidebarGroupContent>
         </>

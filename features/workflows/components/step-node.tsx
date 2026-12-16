@@ -3,6 +3,7 @@ import { Handle, Position, type NodeProps } from "@xyflow/react"
 
 import {
   nodeRegistry,
+  type NodeDefinition,
   type StepNodeType,
 } from "@/features/workflows/nodes/node-registry"
 import { useLatestRunSteps } from "@/features/workflows/components/workflow-runs-provider"
@@ -16,7 +17,7 @@ const handleClass =
 
 function StepNodeComponent({ id, data, selected }: NodeProps<StepNodeType>) {
   const { type, kind, title, values } = data
-  const def = nodeRegistry[type]
+  const def: NodeDefinition = nodeRegistry[type]
   const Icon = def.icon
   const fields = def.fields.filter((field) => values[field.key])
 
@@ -64,6 +65,9 @@ function StepNodeComponent({ id, data, selected }: NodeProps<StepNodeType>) {
         </div>
         <span className="text-sm font-semibold">{title}</span>
         {PREMIUM_NODES.has(type) && <ProBadge className="ml-auto" />}
+        {status === "skipped" && (
+          <span className="ml-auto text-xs text-muted-foreground">Skipped</span>
+        )}
       </div>
 
       {fields.length > 0 && (
@@ -87,12 +91,32 @@ function StepNodeComponent({ id, data, selected }: NodeProps<StepNodeType>) {
         </>
       )}
 
-      <Handle
-        type="source"
-        position={Position.Right}
-        aria-label={`Connect from ${title}`}
-        className={handleClass}
-      />
+      {def.branches ? (
+        <div className="flex flex-col border-t border-border">
+          {def.branches.handles.map((branch) => (
+            <div
+              key={branch.id}
+              className="relative flex min-h-8 items-center justify-end pr-4 text-xs"
+            >
+              {branch.label}
+              <Handle
+                id={branch.id}
+                type="source"
+                position={Position.Right}
+                aria-label={`Connect from ${title}: ${branch.label}`}
+                className={handleClass}
+              />
+            </div>
+          ))}
+        </div>
+      ) : (
+        <Handle
+          type="source"
+          position={Position.Right}
+          aria-label={`Connect from ${title}`}
+          className={handleClass}
+        />
+      )}
     </div>
   )
 }

@@ -17,7 +17,11 @@ import { useLiveblocksFlow, Cursors } from "@liveblocks/react-flow"
 import { AvatarStack } from "@liveblocks/react-ui"
 
 import { StepNode } from "@/features/workflows/components/step-node"
-import type { StepNodeType } from "@/features/workflows/nodes/node-registry"
+import {
+  nodeRegistry,
+  type NodeDefinition,
+  type StepNodeType,
+} from "@/features/workflows/nodes/node-registry"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -59,15 +63,25 @@ function ConnectSteps({
   const [open, setOpen] = useState(false)
   const [source, setSource] = useState("")
   const [target, setTarget] = useState("")
+  const [branch, setBranch] = useState("true")
+  const sourceNode = nodes.find((node) => node.id === source)
+  const definition: NodeDefinition | undefined =
+    sourceNode && nodeRegistry[sourceNode.data.type]
+  const branches = definition?.branches?.handles
+  const sourceHandle = branches ? branch : null
   const targets = nodes.filter(
     (node) =>
       node.id !== source &&
       node.data.kind === "action" &&
-      !edges.some((edge) => edge.source === source && edge.target === node.id)
+      !edges.some(
+        (edge) =>
+          edge.source === source &&
+          edge.target === node.id &&
+          (edge.sourceHandle ?? null) === sourceHandle
+      )
   )
   const valid =
-    nodes.some((node) => node.id === source) &&
-    targets.some((node) => node.id === target)
+    Boolean(sourceNode) && targets.some((node) => node.id === target)
 
   return (
     <Dialog
@@ -78,6 +92,7 @@ function ConnectSteps({
             nodes.find((node) => node.data.kind === "trigger")?.id ?? ""
           )
           setTarget("")
+          setBranch("true")
         }
         setOpen(next)
       }}
@@ -101,7 +116,7 @@ function ConnectSteps({
             onConnect({
               source,
               target,
-              sourceHandle: null,
+              sourceHandle,
               targetHandle: null,
             })
             setOpen(false)
@@ -117,6 +132,7 @@ function ConnectSteps({
                 onChange={(event) => {
                   setSource(event.target.value)
                   setTarget("")
+                  setBranch("true")
                 }}
               >
                 <NativeSelectOption value="">Select a step</NativeSelectOption>
@@ -127,6 +143,28 @@ function ConnectSteps({
                 ))}
               </NativeSelect>
             </Field>
+            {branches && (
+              <Field>
+                <FieldLabel htmlFor="connection-branch">
+                  When condition is
+                </FieldLabel>
+                <NativeSelect
+                  id="connection-branch"
+                  className="w-full"
+                  value={branch}
+                  onChange={(event) => {
+                    setBranch(event.target.value)
+                    setTarget("")
+                  }}
+                >
+                  {branches.map(({ id, label }) => (
+                    <NativeSelectOption key={id} value={id}>
+                      {label}
+                    </NativeSelectOption>
+                  ))}
+                </NativeSelect>
+              </Field>
+            )}
             <Field>
               <FieldLabel htmlFor="connection-target">To step</FieldLabel>
               <NativeSelect

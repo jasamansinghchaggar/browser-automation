@@ -4,7 +4,8 @@ import { useId, useRef, useState, useTransition } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { useReactFlow, useStore } from "@xyflow/react"
-import { Lock, MoreHorizontal, Play, Square, Trash2 } from "lucide-react"
+import { Copy, Lock, MoreHorizontal, Play, Square, Trash2 } from "lucide-react"
+import { toast } from "sonner"
 
 import {
   Accordion,
@@ -45,9 +46,11 @@ import { ProBadge } from "@/components/pro-badge"
 import { BILLING_PATH, PREMIUM_NODES } from "@/lib/plans"
 import {
   cancelWorkflowRunAction,
+  copyWorkflowAction,
   deleteWorkflowAction,
   runWorkflowAction,
 } from "@/features/workflows/actions"
+import { WORKFLOW_COPY_PREFIX } from "@/features/workflows/lib/copy-graph"
 import { NodeIcon } from "@/features/workflows/components/node-icon"
 import { useLiveRun } from "@/features/workflows/components/workflow-runs-provider"
 import { useUpstreamConnections } from "@/features/workflows/hooks/use-upstream-connections"
@@ -116,7 +119,9 @@ export function StepSettings({
               aria-describedby={`${id}-retry-description`}
               checked={node.data.retryFailedActions === true}
               onCheckedChange={(checked) =>
-                updateNodeData(node.id, { retryFailedActions: checked === true })
+                updateNodeData(node.id, {
+                  retryFailedActions: checked === true,
+                })
               }
             />
             <FieldContent>
@@ -360,10 +365,12 @@ export function WorkflowActions({
   workflowName: string
 }) {
   const router = useRouter()
+  const { getNodes, getEdges } = useReactFlow<StepNodeType>()
   const button = useRef<HTMLButtonElement>(null)
   const [open, setOpen] = useState(false)
   const [error, setError] = useState("")
   const [pending, startTransition] = useTransition()
+  const [copying, startCopy] = useTransition()
   const openingDialog = useRef(false)
 
   return (
@@ -388,6 +395,41 @@ export function WorkflowActions({
             }
           }}
         >
+          <DropdownMenuItem
+            disabled={copying}
+            onSelect={() => {
+              startCopy(async () => {
+                try {
+                  const token = await copyWorkflowAction(workflowId, {
+                    nodes: getNodes(),
+                    edges: getEdges(),
+                  })
+                  const code = `${WORKFLOW_COPY_PREFIX}${token}`
+                  let copied = false
+                  try {
+                    localStorage.setItem(WORKFLOW_COPY_PREFIX, code)
+                    copied = true
+                  } catch {
+                    // The clipboard can still work when browser storage is disabled.
+                  }
+                  try {
+                    await navigator.clipboard.writeText(code)
+                    copied = true
+                  } catch {
+                    // Paste workflow can use the copy code stored in this browser.
+                  }
+                  if (!copied) throw new Error("Clipboard unavailable.")
+                  toast.success(
+                    "Workflow copied. Open All workflows to paste it."
+                  )
+                } catch {
+                  toast.error("Couldn’t copy the workflow. Try again.")
+                }
+              })
+            }}
+          >
+            <Copy /> Copy workflow
+          </DropdownMenuItem>
           <DropdownMenuItem
             variant="destructive"
             onSelect={() => {

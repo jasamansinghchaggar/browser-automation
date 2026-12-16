@@ -12,6 +12,7 @@
     "lint": "eslint",
     "format": "prettier --write \"**/*.{ts,tsx}\"",
     "typecheck": "tsc --noEmit",
+    "test": "tsx --experimental-test-module-mocks --test features/workflows/lib/*.test.ts",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
     "db:push": "drizzle-kit push",
@@ -21,6 +22,7 @@
     "@base-ui/react": "^1.6.0",
     "@browserbasehq/sdk": "^2.15.0",
     "@browserbasehq/stagehand": "^3.6.0",
+    "@clerk/backend": "3.11.4",
     "@clerk/nextjs": "^7.5.12",
     "@clerk/ui": "^1.24.1",
     "@liveblocks/client": "^3.22.0",
@@ -61,6 +63,7 @@
     "vaul": "^1.1.2"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "^0.6.3",
     "@tailwindcss/postcss": "^4",
     "@trigger.dev/build": "4.9.7",
     "@types/node": "^20",
@@ -75,6 +78,7 @@
     "prettier-plugin-tailwindcss": "^0.8.0",
     "punycode": "^2.3.1",
     "tailwindcss": "^4",
+    "tsx": "4.23.0",
     "typescript": "^5"
   }
 }

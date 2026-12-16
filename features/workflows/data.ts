@@ -1,14 +1,18 @@
-import { and, desc, eq } from "drizzle-orm"
+import { and, asc, desc, eq, gt, isNull, lt, lte, or } from "drizzle-orm"
 
 import { db } from "@/lib/db"
 import {
   WorkflowGraph,
   WorkflowRunStatus,
+  workflowCopies,
   workflowRuns,
+  type WorkflowSchedule,
+  workflowSchedules,
   workflows,
 } from "@/lib/db/schema"
 import { validateGraph } from "@/features/workflows/lib/validate-graph"
 import type { RunStep } from "@/features/workflows/tasks/run-workflow"
+import type { ScheduleSettings } from "./lib/schedule"
 
 export async function saveWorkflowGraph({
   orgId,
@@ -21,10 +25,12 @@ export async function saveWorkflowGraph({
 }) {
   const problems = validateGraph(graph)
   if (problems.length > 0) throw new Error(problems.join(" "))
-  await db
+  const [saved] = await db
     .update(workflows)
     .set({ graph, updatedAt: new Date() })
     .where(and(eq(workflows.id, id), eq(workflows.orgId, orgId)))
+    .returning({ id: workflows.id })
+  if (!saved) throw new Error("Workflow not found.")
 }
 
 export function listWorkflows(orgId: string, limit: number, offset = 0) {
@@ -46,13 +52,54 @@ export async function getWorkflow(orgId: string, id: string) {
   return workflow
 }
 
-export async function createWorkflow(orgId: string, name: string) {
+export async function createWorkflow(orgId: string, name: string, id?: string) {
   const [workflow] = await db
     .insert(workflows)
-    .values({ orgId, name })
+    .values({ id, orgId, name })
     .returning()
 
   return workflow
+}
+
+export async function storeWorkflowCopy(
+  userId: string,
+  workflowId: string,
+  graph: WorkflowGraph
+) {
+  const now = new Date()
+  const [copy] = await db
+    .insert(workflowCopies)
+    .values({
+      userId,
+      workflowId,
+      graph,
+      expiresAt: new Date(now.getTime() + 30 * 60_000),
+    })
+    .returning({ id: workflowCopies.id })
+  return copy.id
+}
+
+export async function deleteExpiredWorkflowCopies(now: Date) {
+  await db.delete(workflowCopies).where(lt(workflowCopies.expiresAt, now))
+}
+
+export async function getWorkflowCopy(userId: string, id: string) {
+  const [copy] = await db
+    .select({
+      graph: workflowCopies.graph,
+      sourceOrgId: workflows.orgId,
+      name: workflows.name,
+    })
+    .from(workflowCopies)
+    .innerJoin(workflows, eq(workflows.id, workflowCopies.workflowId))
+    .where(
+      and(
+        eq(workflowCopies.id, id),
+        eq(workflowCopies.userId, userId),
+        gt(workflowCopies.expiresAt, new Date())
+      )
+    )
+  return copy
 }
 
 export async function updateWorkflowName({
@@ -80,6 +127,92 @@ export async function deleteWorkflow(orgId: string, id: string) {
     .returning()
 
   return workflow
+}
+
+export async function getWorkflowSchedule(orgId: string, workflowId: string) {
+  const [schedule] = await db
+    .select()
+    .from(workflowSchedules)
+    .where(
+      and(
+        eq(workflowSchedules.orgId, orgId),
+        eq(workflowSchedules.workflowId, workflowId)
+      )
+    )
+  return schedule
+}
+
+export async function setWorkflowSchedule(
+  orgId: string,
+  workflowId: string,
+  settings: ScheduleSettings,
+  nextRunAt: Date,
+  authorization: Pick<WorkflowSchedule, "authorizedBy" | "development">
+) {
+  const values = {
+    ...settings,
+    ...authorization,
+    nextRunAt,
+    version: crypto.randomUUID(),
+    lastSkippedReason: null,
+  }
+  await db
+    .insert(workflowSchedules)
+    .values({ orgId, workflowId, ...values })
+    .onConflictDoUpdate({
+      target: workflowSchedules.workflowId,
+      set: values,
+      setWhere: eq(workflowSchedules.orgId, orgId),
+    })
+}
+
+export async function disableWorkflowSchedule(
+  orgId: string,
+  workflowId: string
+) {
+  await db
+    .delete(workflowSchedules)
+    .where(
+      and(
+        eq(workflowSchedules.orgId, orgId),
+        eq(workflowSchedules.workflowId, workflowId)
+      )
+    )
+}
+
+export function listDueWorkflowSchedules(now: Date, development: boolean) {
+  return db
+    .select()
+    .from(workflowSchedules)
+    .where(
+      and(
+        lte(workflowSchedules.nextRunAt, now),
+        or(
+          isNull(workflowSchedules.development),
+          eq(workflowSchedules.development, development)
+        )
+      )
+    )
+    .orderBy(asc(workflowSchedules.nextRunAt))
+    .limit(50)
+}
+
+export async function advanceWorkflowSchedule(
+  schedule: WorkflowSchedule,
+  nextRunAt: Date | null,
+  lastSkippedReason: string | null
+) {
+  if (!schedule.nextRunAt) return
+  await db
+    .update(workflowSchedules)
+    .set({ nextRunAt, lastSkippedReason })
+    .where(
+      and(
+        eq(workflowSchedules.workflowId, schedule.workflowId),
+        eq(workflowSchedules.version, schedule.version),
+        eq(workflowSchedules.nextRunAt, schedule.nextRunAt)
+      )
+    )
 }
 
 // ---------------------------------------------------------------------------
@@ -110,14 +243,16 @@ export async function startWorkflowRun({
   id,
   orgId,
   workflowId,
+  scheduledFor,
 }: {
   id: string
   orgId: string
   workflowId: string
+  scheduledFor?: Date
 }) {
   await db
     .insert(workflowRuns)
-    .values({ id, orgId, workflowId, status: "executing" })
+    .values({ id, orgId, workflowId, scheduledFor, status: "executing" })
     .onConflictDoUpdate({
       target: workflowRuns.id,
       set: {

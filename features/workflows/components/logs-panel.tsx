@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import Link from "next/link"
 import prettyMilliseconds from "pretty-ms"
 import { Lock, MonitorPlay, Radio } from "lucide-react"
@@ -10,8 +10,10 @@ import { Button } from "@/components/ui/button"
 import { ProBadge } from "@/components/pro-badge"
 import { BILLING_PATH } from "@/lib/plans"
 import { cn } from "@/lib/utils"
+import { nextScheduledRun } from "../lib/schedule"
 import { NodeIcon } from "./node-icon"
 import { useConsoleRuns, useRunHistoryError } from "./workflow-runs-provider"
+import type { ScheduleView } from "./workflow-schedule-button"
 
 export type ConsoleSelection =
   | { kind: "run" | "replay"; runId: string }
@@ -95,16 +97,59 @@ export function LogsPanel({
   hrefFor,
   navigate,
   canWatch,
+  schedule,
   onReturnToCanvas,
 }: {
   selected: ConsoleSelection | null
   hrefFor: (selection: ConsoleSelection) => string
   navigate: (href: string) => void
   canWatch: boolean
+  schedule: ScheduleView | null
   onReturnToCanvas: () => void
 }) {
   const runs = useConsoleRuns()
   const historyError = useRunHistoryError()
+  const [now, setNow] = useState<number | null>(null)
+  const nextRunAt = schedule?.nextRunAt
+  useEffect(() => {
+    if (!nextRunAt) return
+    const tick = () => setNow(Date.now())
+    const initial = window.setTimeout(tick, 0)
+    const timer = window.setInterval(tick, 1000)
+    return () => {
+      window.clearTimeout(initial)
+      window.clearInterval(timer)
+    }
+  }, [nextRunAt])
+
+  let waitingFor: Date | undefined
+  if (schedule && nextRunAt && now !== null) {
+    // For recurring schedules, find the latest due occurrence even if the
+    // editor has been open for days.
+    const cutoff = now - 5 * 60_000
+    const first = new Date(nextRunAt)
+    let due = first
+    if (!schedule.once && first.getTime() < cutoff) {
+      try {
+        due = nextScheduledRun(schedule, new Date(cutoff - 1))
+      } catch {
+        // An invalid schedule should never prevent real runs from displaying.
+      }
+    }
+    if (
+      due.getTime() >= cutoff &&
+      due.getTime() <= now &&
+      !runs.some(
+        (run) =>
+          run.scheduledFor && Date.parse(run.scheduledFor) === due.getTime()
+      )
+    ) {
+      waitingFor = due
+    }
+  }
+
+  const highlightedRunId = runs.find((run) => run.isLive)?.id ??
+    (waitingFor ? undefined : runs[0]?.id)
 
   const row = (
     selection: ConsoleSelection,
@@ -143,7 +188,19 @@ export function LogsPanel({
           Live updates are unavailable. Saved runs are shown below.
         </p>
       )}
-      {runs.length === 0 && (
+      {waitingFor && (
+        <div
+          role="status"
+          className="rounded-lg border border-primary/40 bg-accent p-3"
+        >
+          <p className="text-sm font-medium">Scheduled run due</p>
+          <p className="text-xs text-muted-foreground">
+            <RunDate date={waitingFor} /> · Waiting for Trigger.dev to confirm
+            the run.
+          </p>
+        </div>
+      )}
+      {runs.length === 0 && !waitingFor && (
         <>
           <p className="text-sm text-muted-foreground">
             No runs to show yet. Connect and configure your steps, then select
@@ -161,7 +218,10 @@ export function LogsPanel({
       {runs.map((run) => (
         <article
           key={run.id}
-          className="flex flex-col gap-1 rounded-lg border p-2"
+          className={cn(
+            "flex flex-col gap-1 rounded-lg border p-2",
+            run.id === highlightedRunId && "border-primary/40 bg-accent/50"
+          )}
         >
           {row(
             { kind: "run", runId: run.id },
@@ -169,6 +229,9 @@ export function LogsPanel({
               <span className="font-medium">
                 <RunDate date={run.createdAt} />
               </span>
+              {run.scheduledFor && (
+                <span className="text-xs text-muted-foreground">Scheduled</span>
+              )}
               <span className="ml-auto text-xs text-muted-foreground">
                 {runStatus(run.status)}
               </span>

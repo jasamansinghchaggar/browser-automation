@@ -6,11 +6,16 @@ import { cache } from "react"
 
 import { liveblocks } from "@/lib/liveblocks"
 import { getEntitlements } from "@/lib/access"
-import { getWorkflow, listWorkflowRuns } from "@/features/workflows/data"
+import {
+  getWorkflow,
+  getWorkflowSchedule,
+  listWorkflowRuns,
+} from "@/features/workflows/data"
 import { Room } from "@/features/workflows/components/room"
 import { WorkflowShell } from "@/features/workflows/components/workflow-shell"
 import { WorkflowHeader } from "@/features/workflows/components/workflow-header"
 import { WorkflowRunsProvider } from "@/features/workflows/components/workflow-runs-provider"
+import { workflowRoomAccess } from "@/features/workflows/lib/room-access"
 
 const loadWorkflow = cache(async (id: string) => {
   if (!/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(id)) return null
@@ -39,16 +44,7 @@ export default async function Page({
 
   // Rooms are private by default under ID-token auth. Grant write access to the
   // owning org, matching the `groupIds: [orgId]` issued by the auth endpoint.
-  await liveblocks.getOrCreateRoom(id, {
-    organizationId: orgId,
-    defaultAccesses: [],
-    groupsAccesses: {
-      [orgId]: ["room:write"],
-    },
-    metadata: {
-      title: workflow.name,
-    },
-  })
+  await liveblocks.getOrCreateRoom(id, workflowRoomAccess(orgId, workflow.name))
 
   // A read-only token scoped to this workflow's run tag, so the client can
   // subscribe to its runs in realtime. Good for ~an hour of an open canvas.
@@ -63,11 +59,15 @@ export default async function Page({
 
   // Durable history, so the console still lists past runs after the realtime
   // window closes. Dates are serialized for the client boundary.
-  const storedRuns = await listWorkflowRuns(orgId, id)
+  const [storedRuns, schedule] = await Promise.all([
+    listWorkflowRuns(orgId, id),
+    getWorkflowSchedule(orgId, id),
+  ])
   const initialRuns = storedRuns.map((run) => ({
     id: run.id,
     status: run.status,
     createdAt: run.createdAt.toISOString(),
+    scheduledFor: run.scheduledFor?.toISOString(),
     steps: run.steps ?? null,
     browserbaseSessionId: run.browserbaseSessionId ?? null,
     error: run.error ?? null,
@@ -92,6 +92,20 @@ export default async function Page({
                 workflowName={workflow.name}
                 canAddProSteps={hasPaidPlan || isDeveloper}
                 canRunPro={isPro}
+                hasSavedGraph={workflow.graph !== null}
+                schedule={
+                  schedule
+                    ? {
+                        time: schedule.time,
+                        timezone: schedule.timezone,
+                        weekday: schedule.weekday,
+                        startDate: schedule.startDate,
+                        once: schedule.once,
+                        nextRunAt: schedule.nextRunAt?.toISOString() ?? null,
+                        lastSkippedReason: schedule.lastSkippedReason,
+                      }
+                    : null
+                }
               />
             </WorkflowRunsProvider>
           </ReactFlowProvider>

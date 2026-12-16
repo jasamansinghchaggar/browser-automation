@@ -4,6 +4,7 @@ import { logger, metadata, task } from "@trigger.dev/sdk"
 import type { DeserializedJson } from "@trigger.dev/core"
 import { Stagehand } from "@browserbasehq/stagehand"
 import { nodeExecutors } from "@/features/workflows/nodes/node-executors"
+import { canRunStep, selectBranch } from "@/features/workflows/lib/branching"
 import {
   interpolate,
   type NodeOutputs,
@@ -12,9 +13,16 @@ import {
   attachRunSession,
   finishWorkflowRun,
   getWorkflow,
+  getWorkflowSchedule,
   startWorkflowRun,
 } from "@/features/workflows/data"
-import type { NodeType } from "@/features/workflows/nodes/node-registry"
+import {
+  nodeRegistry,
+  type NodeDefinition,
+  type NodeType,
+} from "@/features/workflows/nodes/node-registry"
+import { scheduleCanRunPremiumSteps } from "@/features/workflows/lib/scheduled-entitlements"
+import { PREMIUM_NODES } from "@/lib/plans"
 
 // One entry per node the run will walk, published to the run's metadata under
 // "steps" so the canvas — and the run console below it — can watch each node
@@ -26,7 +34,7 @@ export type RunStep = {
   // the console can render a step without re-reading the graph.
   type: NodeType
   title: string
-  status: "pending" | "running" | "done" | "failed"
+  status: "pending" | "running" | "done" | "failed" | "skipped"
   // Wall-clock time the executor took, set once the step leaves "running".
   durationMs?: number
   // Whatever the executor returned, kept for the console's per-step detail view.
@@ -43,7 +51,15 @@ export const runWorkflowTask = task({
   // Restarting the task would repeat actions that already succeeded.
   retry: { maxAttempts: 1 },
   run: async (
-    { workflowId, orgId }: { workflowId: string; orgId: string },
+    {
+      workflowId,
+      orgId,
+      schedule,
+    }: {
+      workflowId: string
+      orgId: string
+      schedule?: { version: string; scheduledFor: string }
+    },
     { ctx, signal }
   ) => {
     const runId = ctx.run.id
@@ -51,10 +67,55 @@ export const runWorkflowTask = task({
     if (!workflow?.graph) throw new Error(`Workflow ${workflowId} has no graph`)
 
     const { nodes, edges } = workflow.graph
+    if (schedule) {
+      await startWorkflowRun({
+        id: runId,
+        orgId,
+        workflowId,
+        scheduledFor: new Date(schedule.scheduledFor),
+      })
+      try {
+        const current = await getWorkflowSchedule(orgId, workflowId)
+        if (current?.version !== schedule.version) {
+          const skippedReason =
+            "The schedule was changed or disabled before this run started."
+          await finishWorkflowRun({
+            id: runId,
+            status: "cancelled",
+            error: skippedReason,
+          })
+          return {
+            steps: [] as RunStep[],
+            browserbaseSessionId: undefined,
+            skippedReason,
+          }
+        }
+        if (
+          nodes.some((node) => PREMIUM_NODES.has(node.data.type)) &&
+          !(await scheduleCanRunPremiumSteps(
+            current,
+            ctx.environment.type === "DEVELOPMENT"
+          ))
+        ) {
+          throw new Error(
+            "This schedule no longer has access to the workflow’s paid steps."
+          )
+        }
+      } catch (error) {
+        await finishWorkflowRun({
+          id: runId,
+          status: "failed",
+          error: error instanceof Error ? error.message : String(error),
+        })
+        throw error
+      }
+    }
     const retryFailedActions =
-      nodes.find((node) => node.data.type === "start")?.data.retryFailedActions ===
-      true
+      nodes.find((node) => node.data.type === "start")?.data
+        .retryFailedActions === true
     const byId = new Map(nodes.map((n) => [n.id, n]))
+    const incoming = Map.groupBy(edges, (edge) => edge.target)
+    const completed = new Map<string, string | null>()
 
     // Run only connected nodes — anything touching an edge. Orphans dropped on
     // the canvas are skipped. toposort orders them and throws on a cycle.
@@ -90,7 +151,7 @@ export const runWorkflowTask = task({
 
     // Persist the run immediately so it shows up in history even if the process
     // dies mid-run.
-    await startWorkflowRun({ id: runId, orgId, workflowId })
+    if (!schedule) await startWorkflowRun({ id: runId, orgId, workflowId })
     publishSteps()
 
     // The run owns one Browserbase session, opened lazily on the first browser step
@@ -140,6 +201,15 @@ export const runWorkflowTask = task({
       const id = order[i]
       const step = steps[i]
       const node = byId.get(id)!
+      const definition: NodeDefinition = nodeRegistry[node.data.type]
+      if (
+        node.data.kind !== "trigger" &&
+        !canRunStep(incoming.get(id) ?? [], completed)
+      ) {
+        step.status = "skipped"
+        publishSteps()
+        continue
+      }
       logger.log(`Running step: ${node.data.title}`)
 
       // A node with no executor (the start trigger) does no work and produces no
@@ -148,6 +218,7 @@ export const runWorkflowTask = task({
       const executor = nodeExecutors[node.data.type]
       if (!executor) {
         step.status = "done"
+        completed.set(id, null)
         publishSteps()
         continue
       }
@@ -194,6 +265,7 @@ export const runWorkflowTask = task({
                   : ""
               throw new Error(message || `${step.title} did not complete.`)
             }
+            completed.set(id, selectBranch(definition.branches, output))
             outputs[id] = output
             step.output = output
             break

@@ -6,6 +6,13 @@ export type NodeOutputs = Record<string, unknown>
 
 const PLACEHOLDER = /\{\{\s*([^}]+?)\s*\}\}/g
 
+export function referencedNodes(text: string) {
+  return Array.from(
+    text.matchAll(PLACEHOLDER),
+    ([, path]) => path.trim().split(/[.[]/, 1)[0]
+  )
+}
+
 // Walks a dotted/bracketed path (e.g. `items[0].name`) off the outputs map,
 // treating the first segment as the node id. Returns undefined the moment the
 // path leaves an object rather than throwing.
@@ -17,7 +24,9 @@ function getByPath(root: NodeOutputs, path: string): unknown {
 
   return keys.reduce<unknown>((acc, key) => {
     if (acc == null || typeof acc !== "object") return undefined
-    return (acc as Record<string, unknown>)[key]
+    return Object.hasOwn(acc, key)
+      ? (acc as Record<string, unknown>)[key]
+      : undefined
   }, root)
 }
 

@@ -19,6 +19,7 @@ export type PersistedRun = {
   id: string
   status: string
   createdAt: string
+  scheduledFor?: string
   steps: RunStep[] | null
   browserbaseSessionId: string | null
   error: string | null
@@ -30,6 +31,7 @@ export interface ConsoleRun {
   id: string
   status: string
   createdAt: Date
+  scheduledFor?: string
   isLive: boolean
   steps: RunStep[]
   error?: string
@@ -88,6 +90,7 @@ export function WorkflowRunsProvider({
         id: run.id,
         status: run.status,
         createdAt: new Date(run.createdAt),
+        scheduledFor: run.scheduledFor,
         isLive: false,
         steps: run.steps ?? [],
         error: run.error ?? undefined,
@@ -104,12 +107,17 @@ export function WorkflowRunsProvider({
       const steps = stepsForRealtime(run)
       byId.set(run.id, {
         id: run.id,
-        status: run.status,
+        status: run.output?.skippedReason ? "cancelled" : run.status,
         createdAt: run.createdAt,
+        scheduledFor:
+          typeof run.metadata?.scheduledFor === "string"
+            ? run.metadata.scheduledFor
+            : stored?.scheduledFor,
         isLive,
         steps: steps.length > 0 ? steps : (stored?.steps ?? []),
         error:
           stored?.error ??
+          run.output?.skippedReason ??
           run.error?.message ??
           steps.find((step) => step.error)?.error,
         browserbaseSessionId: !isLive

@@ -155,11 +155,13 @@ export function InspectorPanel({
       ) : (
         !step.error && (
           <p className="text-sm text-muted-foreground">
-            {step.status === "pending"
-              ? "This step hasn’t run yet."
-              : step.status === "running" && run.isLive
-                ? "Waiting for this step to finish…"
-                : "This step produced no output."}
+            {step.status === "skipped"
+              ? "This step was not on the selected branch."
+              : step.status === "pending"
+                ? "This step hasn’t run yet."
+                : step.status === "running" && run.isLive
+                  ? "Waiting for this step to finish…"
+                  : "This step produced no output."}
           </p>
         )
       )}
