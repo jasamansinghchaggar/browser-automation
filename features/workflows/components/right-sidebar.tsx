@@ -68,6 +68,48 @@ import {
 export type EditorTab = "add" | "settings"
 const nodeTypes = Object.keys(nodeRegistry) as NodeType[]
 
+function ActionNameField({
+  title,
+  onRename,
+}: {
+  title: string
+  onRename: (title: string) => void
+}) {
+  const id = useId()
+  const [draft, setDraft] = useState<string | null>(null)
+  const name = (draft ?? title).trim()
+
+  return (
+    <form
+      onSubmit={(event) => {
+        event.preventDefault()
+        if (name && name !== title) onRename(name)
+        setDraft(null)
+      }}
+    >
+      <Field>
+        <FieldLabel htmlFor={id}>Action name</FieldLabel>
+        <Input
+          id={id}
+          value={draft ?? title}
+          maxLength={80}
+          required
+          onChange={(event) => setDraft(event.target.value)}
+        />
+        <Button
+          type="submit"
+          size="sm"
+          variant="outline"
+          className="self-start"
+          disabled={!name || name === title}
+        >
+          Save name
+        </Button>
+      </Field>
+    </form>
+  )
+}
+
 export function StepSettings({
   node,
   showErrors,
@@ -106,10 +148,12 @@ export function StepSettings({
         <NodeIcon type={type} />
         {title}
       </h3>
-      {type !== "start" && definition.fields.length === 0 && (
-        <p className="text-sm text-muted-foreground">
-          This step has no settings.
-        </p>
+      {node.data.kind === "action" && (
+        <ActionNameField
+          key={node.id}
+          title={title}
+          onRename={(title) => updateNodeData(node.id, { title })}
+        />
       )}
       <FieldGroup className="gap-4">
         {type === "start" && (
