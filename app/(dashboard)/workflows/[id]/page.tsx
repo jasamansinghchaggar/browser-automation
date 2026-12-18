@@ -9,8 +9,10 @@ import { getEntitlements } from "@/lib/access"
 import {
   getWorkflow,
   getWorkflowSchedule,
+  listAssistantMessages,
   listWorkflowRuns,
 } from "@/features/workflows/data"
+import type { AssistantMessageView } from "@/features/workflows/components/assistant-panel"
 import { Room } from "@/features/workflows/components/room"
 import { WorkflowShell } from "@/features/workflows/components/workflow-shell"
 import { WorkflowHeader } from "@/features/workflows/components/workflow-header"
@@ -59,10 +61,22 @@ export default async function Page({
 
   // Durable history, so the console still lists past runs after the realtime
   // window closes. Dates are serialized for the client boundary.
-  const [storedRuns, schedule] = await Promise.all([
+  const [storedRuns, schedule, storedAssistantMessages] = await Promise.all([
     listWorkflowRuns(orgId, id),
     getWorkflowSchedule(orgId, id),
+    listAssistantMessages(orgId, id),
   ])
+  const assistantMessages: AssistantMessageView[] = storedAssistantMessages.map(
+    (message) => ({
+      id: message.id,
+      role: message.role,
+      content: message.content,
+      proposedGraph: message.proposedGraph ?? null,
+      issues: message.issues ?? null,
+      applied: message.applied,
+      createdAt: message.createdAt.toISOString(),
+    })
+  )
   const initialRuns = storedRuns.map((run) => ({
     id: run.id,
     status: run.status,
@@ -93,6 +107,8 @@ export default async function Page({
                 canAddProSteps={hasPaidPlan || isDeveloper}
                 canRunPro={isPro}
                 hasSavedGraph={workflow.graph !== null}
+                assistantMessages={assistantMessages}
+                assistantBrief={workflow.assistantBrief ?? ""}
                 schedule={
                   schedule
                     ? {

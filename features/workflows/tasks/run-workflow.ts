@@ -168,7 +168,9 @@ export const runWorkflowTask = task({
       const browser = new Stagehand({
         env: "BROWSERBASE",
         apiKey: process.env.BROWSERBASE_API_KEY!,
-        model: "google/gemini-2.5-flash",
+        model:
+          process.env.STAGEHAND_MODEL ||
+          "google/gemini-3.5-flash-lite",
         // Pino's logging backend spawns a thread-stream worker (lib/worker.js)
         // that can't be resolved inside trigger.dev's bundled output. Disable it —
         // the option exists for exactly these minimal/bundled environments.

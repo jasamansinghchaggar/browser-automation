@@ -7,6 +7,7 @@ Browser Automation is a collaborative web application for building and running b
 ## Features
 
 - **Visual workflow editor:** Add, configure, and connect steps using the canvas or the keyboard-accessible connection controls.
+- **AI workflow assistant:** Describe what you need in the **Assistant** tab and the assistant asks clarifying questions, proposes a validated workflow graph with a preview, and applies it to the canvas on confirmation. Conversation history and notes are saved per workflow.
 - **Real-time collaboration:** Share edits and see teammate presence within a Clerk organization.
 - **Background execution:** Trigger.dev runs workflows outside the web request and reports progress to the editor.
 - **Run history:** Open a run or step by URL, inspect failures, and copy structured output.
@@ -42,6 +43,9 @@ Use [`.env.example`](.env.example) as the configuration reference. `.env.local` 
 | `LIVEBLOCKS_SECRET_KEY` | Server-side authentication for collaborative workflow rooms. |
 | `BROWSERBASE_API_KEY` | Managed browser sessions, recordings, and the Browserbase Model Gateway used by Stagehand. |
 | `RESEND_API_KEY`, `RESEND_FROM_EMAIL` | Email credentials and sender address. To send to recipients other than the Resend account owner, use a sender on a verified domain. If no sender is set, the node uses Resend’s test address. |
+| `GOOGLE_GENERATIVE_AI_API_KEY` | Google Generative AI key for the workflow assistant. Without it the assistant returns a not-configured message. |
+| `GOOGLE_GENERATIVE_AI_MODEL` | Optional assistant model override. Defaults to `gemini-3.5-flash-lite`. |
+| `STAGEHAND_MODEL` | Optional workflow runner model override in `provider/model` format. Defaults to `google/gemini-3.5-flash-lite`. Set on the Trigger.dev worker. |
 | `DEVELOPER_EMAILS` | Optional comma-separated list of accounts with developer access. Developer accounts can also be designated with `publicMetadata.developer = true` in Clerk. |
 | `ENTERPRISE_CONTACT_EMAIL` | Optional sales address displayed on the Billing page. |
 
@@ -109,7 +113,7 @@ The workspace sidebar and Billing page display the organization’s subscription
 
 The Next.js application and Trigger.dev worker are deployed separately.
 
-1. Import the GitHub repository into Vercel, select the **Next.js** preset and **Node.js 24.x**, and set `main` as the production branch. Add the Clerk, database, Trigger.dev, Liveblocks, and Browserbase settings from `.env.prod` to Vercel’s **Production** environment. Select the deployment domain in Clerk’s production instance and use the keys issued by that instance.
+1. Import the GitHub repository into Vercel, select the **Next.js** preset and **Node.js 24.x**, and set `main` as the production branch. Add the Clerk, database, Trigger.dev, Liveblocks, Browserbase, Resend, and Google Generative AI settings from `.env.prod` to Vercel’s **Production** environment. Select the deployment domain in Clerk’s production instance and use the keys issued by that instance.
 2. Apply the committed Drizzle migrations against the production database. On a host with production variables already set, use `npm run db:migrate`. From a checkout with both environments configured, use `npm run env:prod -- db:migrate`.
 3. Set `DATABASE_URL`, `BROWSERBASE_API_KEY`, `RESEND_API_KEY`, `RESEND_FROM_EMAIL`, and `CLERK_SECRET_KEY` in Trigger.dev’s **Production** environment. If you use `DEVELOPER_EMAILS`, set the same value on the web app and worker so they agree on developer access. Deploy the worker with `npx trigger.dev@4.9.7 deploy --prod --env-file .env.prod`. Run this separately from the Vercel build.
 4. Confirm that the web application’s `TRIGGER_SECRET_KEY` targets the same Trigger.dev project and environment. Add the production origin to Clerk and any provider allowlists used by your deployment.

@@ -21,6 +21,11 @@ import type { StepNodeType } from "@/features/workflows/nodes/node-registry"
 
 import { Canvas } from "./canvas"
 import { ConsolePanel } from "./console-panel"
+import {
+  AssistantPanel,
+  useAssistantChat,
+  type AssistantMessageView,
+} from "./assistant-panel"
 import { WorkflowScheduleButton } from "./workflow-schedule-button"
 import {
   RightSidebar,
@@ -38,6 +43,8 @@ export function WorkflowShell({
   canRunPro,
   schedule: initialSchedule,
   hasSavedGraph,
+  assistantMessages,
+  assistantBrief,
 }: {
   workflowId: string
   workflowName: string
@@ -45,6 +52,8 @@ export function WorkflowShell({
   canRunPro: boolean
   schedule: ComponentProps<typeof WorkflowScheduleButton>["schedule"]
   hasSavedGraph: boolean
+  assistantMessages: AssistantMessageView[]
+  assistantBrief: string
 }) {
   const isMobile = useIsMobile()
   const selected = useStore((state) =>
@@ -57,6 +66,11 @@ export function WorkflowShell({
   const [showErrors, setShowErrors] = useState(false)
   const [schedule, setSchedule] = useState(initialSchedule)
   const returnFocus = useRef<HTMLElement | null>(null)
+  const assistantChat = useAssistantChat({
+    workflowId,
+    initialMessages: assistantMessages,
+    initialBrief: assistantBrief,
+  })
 
   if (selected?.id !== selectedId) {
     setSelectedId(selected?.id)
@@ -108,6 +122,14 @@ export function WorkflowShell({
           >
             Step Settings
           </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            className="md:hidden pointer-coarse:min-h-11"
+            onClick={() => openDrawer("assistant")}
+          >
+            Assistant
+          </Button>
           <ConsolePanel canWatch={canRunPro} schedule={schedule} />
           <WorkflowScheduleButton
             workflowId={workflowId}
@@ -129,8 +151,8 @@ export function WorkflowShell({
           <>
             <ResizableHandle className="hidden md:flex" />
             <ResizablePanel
-              defaultSize="16rem"
-              minSize="14rem"
+              defaultSize="20rem"
+              minSize="20rem"
               maxSize="36rem"
               groupResizeBehavior="preserve-pixel-size"
               className="hidden md:block"
@@ -141,6 +163,7 @@ export function WorkflowShell({
                 setTab={setTab}
                 canAddProSteps={canAddProSteps}
                 showErrors={showErrors}
+                assistantChat={assistantChat}
               />
             </ResizablePanel>
           </>
@@ -163,20 +186,37 @@ export function WorkflowShell({
           >
             <SheetHeader className="min-h-14 shrink-0 border-b pr-16">
               <SheetTitle>
-                {drawer === "settings" ? "Step Settings" : "Add Steps"}
+                {drawer === "settings"
+                  ? "Step Settings"
+                  : drawer === "assistant"
+                    ? "Assistant"
+                    : "Add Steps"}
               </SheetTitle>
               <SheetDescription className="sr-only">
                 {drawer === "settings"
                   ? "Edit the selected workflow step."
-                  : "Choose a step to add to the canvas."}
+                  : drawer === "assistant"
+                    ? "Describe the workflow you want the assistant to build."
+                    : "Choose a step to add to the canvas."}
               </SheetDescription>
             </SheetHeader>
-            <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+            <div
+              className={
+                drawer === "assistant"
+                  ? "flex min-h-0 flex-1 flex-col overflow-hidden"
+                  : "min-h-0 flex-1 overflow-y-auto overscroll-contain"
+              }
+            >
               {drawer === "settings" ? (
                 <StepSettings
                   key={selected?.id}
                   node={selected}
                   showErrors={showErrors}
+                />
+              ) : drawer === "assistant" ? (
+                <AssistantPanel
+                  chat={assistantChat}
+                  canUsePro={canAddProSteps}
                 />
               ) : (
                 <StepPalette

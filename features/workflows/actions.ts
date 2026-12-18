@@ -18,6 +18,7 @@ import {
   finishWorkflowRun,
   getWorkflow,
   getWorkflowCopy,
+  markAssistantMessageApplied,
   saveWorkflowGraph,
   setWorkflowSchedule,
   storeWorkflowCopy,
@@ -320,6 +321,22 @@ export async function runWorkflowAction({
   )
 
   return handle
+}
+
+export async function markAssistantMessageAppliedAction(
+  workflowId: string,
+  messageId: string
+) {
+  const { orgId } = await auth()
+  if (
+    !orgId ||
+    !WORKFLOW_ID_PATTERN.test(workflowId) ||
+    !/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(messageId)
+  ) {
+    return
+  }
+  if (!(await getWorkflow(orgId, workflowId))) return
+  await markAssistantMessageApplied(orgId, messageId)
 }
 
 export async function cancelWorkflowRunAction(runId: string) {

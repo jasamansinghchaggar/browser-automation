@@ -52,6 +52,10 @@ import {
 } from "@/features/workflows/actions"
 import { WORKFLOW_COPY_PREFIX } from "@/features/workflows/lib/copy-graph"
 import { NodeIcon } from "@/features/workflows/components/node-icon"
+import {
+  AssistantPanel,
+  type AssistantChatController,
+} from "@/features/workflows/components/assistant-panel"
 import { useLiveRun } from "@/features/workflows/components/workflow-runs-provider"
 import { useUpstreamConnections } from "@/features/workflows/hooks/use-upstream-connections"
 import {
@@ -65,7 +69,7 @@ import {
   type StepNodeType,
 } from "@/features/workflows/nodes/node-registry"
 
-export type EditorTab = "add" | "settings"
+export type EditorTab = "add" | "settings" | "assistant"
 const nodeTypes = Object.keys(nodeRegistry) as NodeType[]
 
 function ActionNameField({
@@ -641,25 +645,32 @@ export function RightSidebar({
   setTab,
   canAddProSteps,
   showErrors,
+  assistantChat,
 }: {
   selected: StepNodeType | undefined
   tab: EditorTab
   setTab: (tab: EditorTab) => void
   canAddProSteps: boolean
   showErrors: boolean
+  assistantChat: AssistantChatController
 }) {
   return (
     <Tabs
       aria-label="Workflow editor tools"
       value={tab}
-      onValueChange={(value) => setTab(value === "settings" ? value : "add")}
+      onValueChange={(value) =>
+        setTab(
+          value === "settings" || value === "assistant" ? value : "add"
+        )
+      }
       className="size-full min-h-0 gap-0"
     >
-      <TabsList className="m-2 max-w-[calc(100%-1rem)] shrink-0">
+      <TabsList className="m-2 max-w-[calc(100%-1rem)] shrink-0 overflow-x-auto">
         <TabsTrigger value="add">Add Steps</TabsTrigger>
         <TabsTrigger value="settings" data-step-settings-tab>
           Step Settings
         </TabsTrigger>
+        <TabsTrigger value="assistant">Assistant</TabsTrigger>
       </TabsList>
       <TabsContent
         value="add"
@@ -676,6 +687,13 @@ export function RightSidebar({
           node={selected}
           showErrors={showErrors}
         />
+      </TabsContent>
+      <TabsContent
+        value="assistant"
+        forceMount
+        className="min-h-0 flex-1 overflow-hidden data-[state=inactive]:hidden"
+      >
+        <AssistantPanel chat={assistantChat} canUsePro={canAddProSteps} />
       </TabsContent>
     </Tabs>
   )

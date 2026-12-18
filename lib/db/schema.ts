@@ -24,11 +24,44 @@ export const workflows = pgTable("workflows", {
   orgId: text("org_id").notNull(),
   name: text("name").notNull(),
   graph: jsonb("graph").$type<WorkflowGraph>(),
+  // The assistant's running notes on what the user needs this workflow to do.
+  assistantBrief: text("assistant_brief"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 })
 
 export type Workflow = typeof workflows.$inferSelect
+
+export type WorkflowAssistantRole = "user" | "assistant"
+
+// One turn in a workflow's assistant thread. Assistant turns may carry the
+// graph they proposed so the panel can still preview/apply it after a reload.
+export const workflowAssistantMessages = pgTable(
+  "workflow_assistant_messages",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    orgId: text("org_id").notNull(),
+    workflowId: uuid("workflow_id")
+      .notNull()
+      .references(() => workflows.id, { onDelete: "cascade" }),
+    userId: text("user_id"),
+    role: text("role").$type<WorkflowAssistantRole>().notNull(),
+    content: text("content").notNull(),
+    proposedGraph: jsonb("proposed_graph").$type<WorkflowGraph>(),
+    issues: jsonb("issues").$type<string[]>(),
+    applied: boolean("applied").notNull().default(false),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (table) => [
+    index("workflow_assistant_messages_workflow_created_idx").on(
+      table.workflowId,
+      table.createdAt
+    ),
+  ]
+)
+
+export type WorkflowAssistantMessage =
+  typeof workflowAssistantMessages.$inferSelect
 
 export const workflowCopies = pgTable(
   "workflow_copies",

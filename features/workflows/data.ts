@@ -4,8 +4,10 @@ import { db } from "@/lib/db"
 import {
   WorkflowGraph,
   WorkflowRunStatus,
+  workflowAssistantMessages,
   workflowCopies,
   workflowRuns,
+  type WorkflowAssistantRole,
   type WorkflowSchedule,
   workflowSchedules,
   workflows,
@@ -316,4 +318,92 @@ export async function getRunBySession(orgId: string, sessionId: string) {
     )
 
   return run
+}
+
+// ---------------------------------------------------------------------------
+// Assistant thread
+// ---------------------------------------------------------------------------
+
+export async function listAssistantMessages(
+  orgId: string,
+  workflowId: string,
+  limit = 100
+) {
+  // Fetch the newest messages, then flip to chronological order so a long
+  // thread still shows the most recent conversation history.
+  const rows = await db
+    .select()
+    .from(workflowAssistantMessages)
+    .where(
+      and(
+        eq(workflowAssistantMessages.orgId, orgId),
+        eq(workflowAssistantMessages.workflowId, workflowId)
+      )
+    )
+    .orderBy(
+      desc(workflowAssistantMessages.createdAt),
+      desc(workflowAssistantMessages.id)
+    )
+    .limit(limit)
+  return rows.reverse()
+}
+
+export async function addAssistantMessage({
+  orgId,
+  workflowId,
+  userId,
+  role,
+  content,
+  proposedGraph,
+  issues,
+}: {
+  orgId: string
+  workflowId: string
+  userId: string | null
+  role: WorkflowAssistantRole
+  content: string
+  proposedGraph?: WorkflowGraph | null
+  issues?: string[] | null
+}) {
+  const [message] = await db
+    .insert(workflowAssistantMessages)
+    .values({
+      orgId,
+      workflowId,
+      userId,
+      role,
+      content,
+      proposedGraph: proposedGraph ?? null,
+      issues: issues ?? null,
+    })
+    .returning()
+  return message
+}
+
+export async function markAssistantMessageApplied(
+  orgId: string,
+  id: string
+) {
+  const [message] = await db
+    .update(workflowAssistantMessages)
+    .set({ applied: true })
+    .where(
+      and(
+        eq(workflowAssistantMessages.id, id),
+        eq(workflowAssistantMessages.orgId, orgId)
+      )
+    )
+    .returning({ id: workflowAssistantMessages.id })
+  return message
+}
+
+export async function updateWorkflowBrief(
+  orgId: string,
+  id: string,
+  brief: string
+) {
+  await db
+    .update(workflows)
+    .set({ assistantBrief: brief })
+    .where(and(eq(workflows.id, id), eq(workflows.orgId, orgId)))
 }
